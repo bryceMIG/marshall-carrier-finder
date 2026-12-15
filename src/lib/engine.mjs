@@ -110,8 +110,9 @@ export async function evaluateRisk(flat, scope = "full") {
   return judgeAll(all, flat, scope);
 }
 
-export async function runFind(merged) {
-  const all = await loadBundle();
+export async function runFind(merged, options = {}) {
+  let all = await loadBundle();
+  if (options.liveOnly) all = liveCopy(all);
   const flat = {
     ...merged.input,
     factKeys: merged.factKeys,
@@ -171,8 +172,17 @@ function directCarrierTopic(all, topic) {
   };
 }
 
-export async function answerQuestion(question) {
-  const all = await loadBundle();
+function liveCopy(all) {
+  return all.map((carrier) => ({
+    ...carrier,
+    rules: (carrier.rules || []).filter((rule) => rule.status === "live"),
+  }));
+}
+
+export async function answerQuestion(question, options = {}) {
+  const liveOnly = options.liveOnly === true;
+  let all = await loadBundle();
+  if (liveOnly) all = liveCopy(all);
   const names = all.map((c) => ({ name: c.name, aliases: c.aliases }));
   const parsed = parseFacts(question, names);
   parsed.scope = "stated";
@@ -184,7 +194,7 @@ export async function answerQuestion(question) {
     }
   }
   if (parsed.input.roofProduct && parsed.factKeys.every((key) => key === "roofProduct")) {
-    const solar = await answerSolarRoof();
+    const solar = await answerSolarRoof(liveOnly);
     return solar ? { ...solar, parsed } : fallback();
   }
   if (parsed.intent === "min_cov") return directMin(all, parsed);
@@ -196,7 +206,7 @@ export async function answerQuestion(question) {
     if (!text.trim()) return fallback();
     return { text, groups, banner, fallback: false, parsed };
   }
-  const hits = await retrieve(question);
+  const hits = await retrieve(question, liveOnly);
   if (!hits.length) return fallback();
   return { text: renderHits(hits), groups: emptyGroups(), banner: [], fallback: false, parsed, hits };
 }
@@ -281,7 +291,7 @@ function renderHits(hits) {
   return lines.join("\n");
 }
 
-async function retrieve(question) {
+async function retrieve(question, liveOnly = false) {
   const terms = significantTerms(question);
   if (terms.length < 2) return [];
   let rows = [];
@@ -319,11 +329,11 @@ async function retrieve(question) {
       if (terms.every((t) => low.includes(t)) && !/\bcitizens\b/i.test(line)) {
         hits.push({
           carrier: row.name,
-          quote: scrubText(line).slice(0, 280),
+          quote: liveOnly ? "" : scrubText(line).slice(0, 280),
           title: row.plain_title,
           date: row.version_date,
           page: row.page,
-          url: row.drive_link,
+          url: liveOnly ? "" : row.drive_link,
         });
         break;
       }
@@ -332,7 +342,7 @@ async function retrieve(question) {
   return hits;
 }
 
-async function answerSolarRoof() {
+async function answerSolarRoof(liveOnly = false) {
   const rows = await sql(
     `select p.page, p.text, p.needs_check, g.plain_title, g.version_date, g.drive_link, c.name
      from guide_pages p
@@ -345,6 +355,7 @@ async function answerSolarRoof() {
   const byCarrier = new Map();
   for (const row of rows) {
     if (isHiddenName(row.name)) continue;
+    if (liveOnly && row.needs_check) continue;
     const hits = solarRoofHits(row.text).map((hit) => ({
       ...hit,
       carrier: row.name,

@@ -607,6 +607,9 @@ function reason(effect, field, sentence, rule) {
     ruleId: rule?.id || "",
     status: rule?.status || "",
     sourceKind: rule?.sourceKind || "",
+    sourceLabel: rule?.sourceLabel || "",
+    sourceDate: rule?.sourceDate || rule?.lastVerified || "",
+    page: rule?.page || "",
   };
 }
 

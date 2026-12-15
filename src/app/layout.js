@@ -23,8 +23,8 @@ export default async function RootLayout({ children }) {
           <nav>
             <a href="/">{STRINGS.find}</a>
             <a href="/ask">{STRINGS.ask}</a>
-            <a href="/carriers">{STRINGS.carriers}</a>
-            <a href="/grid">{STRINGS.grid}</a>
+            {admin ? <a href="/carriers">{STRINGS.carriers}</a> : null}
+            {admin ? <a href="/grid">{STRINGS.grid}</a> : null}
             <a href="/admin">{STRINGS.admin}</a>
             {admin ? (
               <form action="/api/auth/sign-out" method="post">

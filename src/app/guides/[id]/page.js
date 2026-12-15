@@ -8,14 +8,14 @@ export const dynamic = "force-dynamic";
 
 export default async function GuidePage({ params }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  if (viewer.role !== "admin") notFound();
   const { id } = await params;
   const guideId = Number(id);
   if (!Number.isInteger(guideId)) notFound();
   const rows = await sql(
-    `select g.id, g.plain_title, g.title, g.version_date, g.drive_link, g.parse_status, g.n_needs_check, g.sender, g.subject, c.name
+    `select g.id, g.plain_title, g.title, g.version_date, g.drive_link, g.parse_status, g.n_needs_check, g.sender, g.subject, c.name, c.active
      from guides g join carriers c on c.id = g.carrier_id
-     where g.id = $1 and c.excluded = false`,
+     where g.id = $1 and c.excluded = false and c.active = true`,
     [guideId],
   );
   const guide = rows[0];

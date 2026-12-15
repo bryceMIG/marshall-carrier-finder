@@ -11,12 +11,14 @@ import { currentViewer } from "../lib/auth.mjs";
 import { hasBox, isRoofProduct } from "../lib/ask-log.mjs";
 import { parseFacts, mergeForm } from "../lib/facts.mjs";
 import { answerQuestion, carrierNames, runFind } from "../lib/engine.mjs";
+import { forVisitor } from "../lib/public-view.mjs";
 import Results from "../components/Results.js";
 
 export const dynamic = "force-dynamic";
 
 export default async function FindPage({ searchParams }) {
   const viewer = await currentViewer();
+  const admin = viewer.role === "admin";
   const sp = await searchParams;
   const fields = fieldsFrom(sp);
   const facts = fields.facts;
@@ -27,7 +29,8 @@ export default async function FindPage({ searchParams }) {
   let banner = [];
   let plain = "";
   if (question && (!boxFacts || isRoofProduct(question))) {
-    const answer = await answerQuestion(question);
+    const raw = await answerQuestion(question, { liveOnly: !admin });
+    const answer = admin ? raw : forVisitor(raw);
     banner = [...(answer.banner || [])];
     if (boxFacts) banner.push(STRINGS.questionWins);
     if (answer.fallback || answer.direct || !(answer.groups.yes.length + answer.groups.maybe.length + answer.groups.no.length)) {
@@ -44,7 +47,8 @@ export default async function FindPage({ searchParams }) {
       merged.asked.line = true;
       banner.push(STRINGS.usedHome);
     }
-    const result = await runFind(merged);
+    const result = await runFind(merged, { liveOnly: !admin });
+    if (!admin) result.groups = forVisitor({ groups: result.groups }).groups;
     groups = result.groups;
     banner = [...banner, ...(result.banner || [])];
   }

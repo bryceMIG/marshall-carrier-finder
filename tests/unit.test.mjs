@@ -11,11 +11,11 @@ import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
 import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
 import {
   canonicalAdminName,
-  noteFailure,
-  noteSuccess,
+  clientKey,
+  nextLimit,
   passwordMatches,
-  resetLoginLimits,
 } from "../src/lib/admin-login.mjs";
+import { forVisitor, scrubPublicText } from "../src/lib/public-view.mjs";
 import { clearSessionCookie, cookieSecure, issueSession, sessionCookie, viewerFromToken } from "../src/lib/session.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
@@ -27,15 +27,28 @@ test("admin login uses a signed cookie and locks out wrong passwords", async () 
   assert.equal(canonicalAdminName("dan"), "Dan");
   assert.equal(canonicalAdminName("sm"), "");
   assert.equal(canonicalAdminName("agent@marshallig.com"), "");
-  resetLoginLimits();
-  assert.equal(noteFailure("tester"), false);
-  assert.equal(noteFailure("tester"), false);
-  assert.equal(noteFailure("tester"), false);
-  assert.equal(noteFailure("tester"), false);
-  assert.equal(noteFailure("tester"), true);
-  noteSuccess("tester");
-  assert.equal(noteFailure("tester"), false);
-  resetLoginLimits();
+  const now = 1_000_000;
+  let row = null;
+  for (let i = 0; i < 4; i += 1) {
+    row = nextLimit(row, now);
+    assert.equal(row.locked, false);
+  }
+  row = nextLimit(row, now);
+  assert.equal(row.locked, true);
+  assert.equal(nextLimit({ fails: 0, lockUntil: now + 1000 }, now).locked, true);
+  const one = { headers: { get: () => "203.0.113.8" } };
+  const two = { headers: { get: () => "203.0.113.9" } };
+  assert.notEqual(clientKey(one), clientKey(two));
+  assert.notEqual(clientKey(one), "203.0.113.8");
+  const shown = forVisitor({
+    text: "From: Agency rule (Bryce). Quote: secret. https://mail.google.com/mail/u/?authuser=bryce@marshallig.com Message 1a135a1966fd0806.",
+    groups: { yes: [], maybe: [], no: [{ name: "AAA", email: "a@b.com", reasons: [{ sentence: "No.", from: "From: Agency rule (Bryce).", sourceKind: "agency_rule", sourceDate: "2026-10-13", url: "https://mail.google.com/x" }] }] },
+  });
+  assert.doesNotMatch(shown.text, /bryce@marshallig.com|https:|Quote:/i);
+  assert.match(shown.groups.no[0].reasons[0].from, /Office rule/);
+  assert.equal(shown.groups.no[0].email, "");
+  assert.equal(shown.groups.no[0].reasons[0].url, "");
+  assert.doesNotMatch(scrubPublicText("see bryce@marshallig.com"), /@/);
   const previous = process.env.ADMIN_PASSWORD;
   process.env.ADMIN_PASSWORD = "correct horse";
   assert.equal(passwordMatches("correct horse"), true);

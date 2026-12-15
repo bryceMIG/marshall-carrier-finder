@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CarrierPage({ params }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  if (viewer.role !== "admin") notFound();
   const { id } = await params;
   const carrier = await getCarrier(id);
   if (!carrier) notFound();

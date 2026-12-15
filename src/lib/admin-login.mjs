@@ -1,9 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { sql } from "./db.mjs";
 
 const NAMES = { bryce: "Bryce", jay: "Jay", dan: "Dan" };
 const FAIL_LIMIT = 5;
 const LOCK_MS = 15 * 60 * 1000;
-const buckets = new Map();
 
 export function canonicalAdminName(value) {
   return NAMES[String(value || "").trim().toLowerCase()] || "";
@@ -23,31 +23,48 @@ export function passwordMatches(given) {
 
 export function clientKey(request) {
   const forwarded = request?.headers?.get?.("x-forwarded-for") || "";
-  const ip = forwarded.split(",")[0].trim().slice(0, 80);
-  return ip || "local";
+  const ip = forwarded.split(",")[0].trim().slice(0, 80) || "local";
+  return createHash("sha256").update(`mcf-login:${ip}`).digest("hex");
 }
 
-export function isLocked(key, now = Date.now()) {
-  const row = buckets.get(key);
-  return Boolean(row && row.lockUntil > now);
+export function nextLimit(row, now = Date.now()) {
+  const lockUntil = row?.lockUntil ? new Date(row.lockUntil).getTime() : 0;
+  const fails = Number(row?.fails || 0);
+  if (lockUntil > now) return { fails, lockUntil, locked: true };
+  const next = fails + 1;
+  if (next >= FAIL_LIMIT) return { fails: 0, lockUntil: now + LOCK_MS, locked: true };
+  return { fails: next, lockUntil: 0, locked: false };
 }
 
-export function noteFailure(key, now = Date.now()) {
-  const row = buckets.get(key) || { fails: 0, lockUntil: 0 };
-  if (row.lockUntil > now) return true;
-  row.fails += 1;
-  if (row.fails >= FAIL_LIMIT) {
-    row.lockUntil = now + LOCK_MS;
-    row.fails = 0;
-  }
-  buckets.set(key, row);
-  return row.lockUntil > now;
+export async function isLocked(key) {
+  const rows = await sql(
+    "select lock_until from login_limits where client_key = $1 and lock_until > now()",
+    [key],
+  );
+  return rows.length > 0;
 }
 
-export function noteSuccess(key) {
-  buckets.delete(key);
+export async function recordFailure(key) {
+  const rows = await sql(
+    `insert into login_limits (client_key, fails, lock_until)
+     values ($1, 1, null)
+     on conflict (client_key) do update set
+       fails = case
+         when login_limits.lock_until > now() then login_limits.fails
+         when login_limits.fails >= 4 then 0
+         else login_limits.fails + 1
+       end,
+       lock_until = case
+         when login_limits.lock_until > now() then login_limits.lock_until
+         when login_limits.fails >= 4 then now() + interval '15 minutes'
+         else null
+       end
+     returning lock_until`,
+    [key],
+  );
+  return Boolean(rows[0]?.lock_until && new Date(rows[0].lock_until).getTime() > Date.now());
 }
 
-export function resetLoginLimits() {
-  buckets.clear();
+export async function clearFailures(key) {
+  await sql("delete from login_limits where client_key = $1", [key]);
 }

@@ -3,7 +3,6 @@ import { canonicalAdminName } from "./admin-login.mjs";
 
 export const SESSION_COOKIE = "mcf_session";
 const SESSION_SECONDS = 60 * 60 * 12;
-export const PUBLIC_ORIGIN = "https://carrier-finder.apps.grok.bot";
 
 const encoder = new TextEncoder();
 let cachedSecret;
@@ -68,12 +67,6 @@ export async function sessionSecret() {
 export function cookieSecure(request) {
   const host = String(request?.headers?.get?.("host") || "").split(":")[0];
   return host !== "localhost" && host !== "127.0.0.1";
-}
-
-export function publicOrigin(request) {
-  const host = String(request?.headers?.get?.("host") || "");
-  if (host.startsWith("127.0.0.1") || host.startsWith("localhost")) return `http://${host}`;
-  return PUBLIC_ORIGIN;
 }
 
 function cookiePair(name, value, { maxAge, path, secure }) {

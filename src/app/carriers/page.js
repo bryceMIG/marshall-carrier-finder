@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { STRINGS } from "../../lib/copy.mjs";
 import { currentViewer } from "../../lib/auth.mjs";
 import { listCarriers } from "../../lib/engine.mjs";
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CarriersPage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  if (viewer.role !== "admin") notFound();
   const sp = await searchParams;
   const q = String(Array.isArray(sp.q) ? sp.q[0] : sp.q || "").trim().toLowerCase();
   const all = await listCarriers();

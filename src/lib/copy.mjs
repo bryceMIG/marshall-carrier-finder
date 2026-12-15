@@ -31,7 +31,7 @@ export const STRINGS = {
   askLabel: "Ask in one sentence.",
   askEmpty: "Type a question. We answer only from our guides and office rules.",
   askButton: "Get the answer",
-  footer: "For our office only. Always check with the carrier before you sell the policy.",
+  footer: "Always check with the carrier before you sell the policy.",
   adminTitle: "Admin sign in",
   adminName: "Your name",
   adminNameHelp: "Type Bryce, Jay, or Dan.",
