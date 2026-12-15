@@ -147,6 +147,9 @@ export function parseFacts(text, carriers = []) {
   } else if (/owner[-\s]?occupied|owner lives/i.test(raw)) {
     input.occupancy = "owner";
     asked.occupancy = true;
+  } else if (/\bseasonal\b|\bsecondary home\b/i.test(raw)) {
+    input.occupancy = "seasonal";
+    asked.occupancy = true;
   }
 
   if (/\btesla\b|\btelsa\b|\bsolar roofs?\b|\bsolar shingles?\b|\bsolar tiles?\b/i.test(raw)) {

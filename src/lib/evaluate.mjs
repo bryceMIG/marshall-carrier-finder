@@ -105,8 +105,9 @@ function judgeFull(carrier, input, live, drafts, sheets, hasGuide) {
     return card(carrier, "maybe", [reason("soft", "sheet", STRINGS.sheetOnly, sheets[0])], { sheetOnly: true });
   }
   if (unknown) {
-    const soft = reasons.filter((r) => r.effect !== "pass").slice(0, 4);
-    return card(carrier, "maybe", soft, { passCount: pass, best });
+    const soft = reasons.filter((r) => r.effect !== "pass");
+    soft.sort((a, b) => (a.field === "coverage" ? 0 : 1) - (b.field === "coverage" ? 0 : 1));
+    return card(carrier, "maybe", soft.slice(0, 4), { passCount: pass, best });
   }
   if (pass > 0) return card(carrier, "yes", reasons.filter((r) => r.effect === "pass").slice(0, 4), { passCount: pass, best });
   if (hasGuide || drafts.length) {
@@ -236,6 +237,12 @@ function wireWord(k) {
 
 function judgeOccupancy(input, live, drafts) {
   const occ = input.occupancy;
+  if (occ === "seasonal" || occ === "secondary") {
+    const waiver = [...live]
+      .filter((rule) => rule.conditions.seasonal_primary_ok)
+      .sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")))[0];
+    if (waiver) return reason("pass", "occupancy", waiver.text, waiver);
+  }
   const rules = [...live, ...drafts].filter((r) => r.conditions.occupancy_excluded || r.conditions.occupancy_allowed || r.ruleType === "appetite_no" || r.ruleType === "appetite_yes");
   for (const rule of rules) {
     const bad = rule.conditions.occupancy_excluded || [];
@@ -265,18 +272,41 @@ function occupancyNo(rule, occ) {
 }
 
 function judgeCov(input, live, drafts) {
+  const limitHit = judgeLimits(input, [...live, ...drafts]);
   const rules = [...live, ...drafts].filter((r) => r.conditions.min_coverage_a);
-  if (!rules.length) return reason("silent", "coverage", "The guide does not say about Coverage A.", null);
+  if (!rules.length) return limitHit || reason("silent", "coverage", "The guide does not say about Coverage A.", null);
   rules.sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")));
   const rule = rules.find((r) => r.status === "live") || rules[0];
   const min = minCoverage(rule.conditions, input.county, input.triCounty);
-  if (min == null) return reason("unknown", "coverage", STRINGS.needCounty, rule);
+  if (min == null) return limitHit || reason("unknown", "coverage", STRINGS.needCounty, rule);
+  if (input.coverageA != null && input.coverageA < min) {
+    return reason(rule.status === "live" ? "fail" : "soft", "coverage", `${rule.carrier || "They"} needs Coverage A of at least ${money(min)} in ${input.county || (input.triCounty ? "the three south Florida counties" : "this county")}. You entered ${money(input.coverageA)}.`, rule);
+  }
+  if (limitHit && limitHit.effect === "fail") return limitHit;
+  if (limitHit) return limitHit;
   const place = input.county || (input.triCounty ? "the three south Florida counties" : "this county");
   if (input.coverageA == null) return reason("unknown", "coverage", `${rule.carrier || "They"} needs Coverage A of at least ${money(min)} in ${place}.`, rule);
-  if (input.coverageA < min) {
-    return reason(rule.status === "live" ? "fail" : "soft", "coverage", `${rule.carrier || "They"} needs Coverage A of at least ${money(min)} in ${place}. You entered ${money(input.coverageA)}.`, rule);
-  }
   return reason(rule.status === "live" ? "pass" : "soft", "coverage", `Coverage A of ${money(input.coverageA)} meets the ${money(min)} minimum in ${place}.`, rule);
+}
+
+function judgeLimits(input, rules) {
+  if (input.coverageA == null) return null;
+  const live = rules.filter((rule) => rule.status === "live" && !rule.conditions.note_only && (rule.conditions.bind_max != null || rule.conditions.eligible_max != null));
+  if (!live.length) return null;
+  const newest = (list) => [...list].sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")))[0];
+  const cap = newest(live.filter((rule) => rule.conditions.eligible_max != null));
+  const bind = newest(live.filter((rule) => rule.conditions.bind_max != null));
+  const amount = input.coverageA;
+  const older = (cap && cap.conditions.older) || (bind && bind.conditions.older) || "";
+  if (cap && amount > Number(cap.conditions.eligible_max)) {
+    return reason("fail", "coverage", `${cap.conditions.over_text || cap.text} ${older}`.trim(), cap);
+  }
+  if (bind && amount > Number(bind.conditions.bind_max)) {
+    return reason("soft", "coverage", `${bind.conditions.over_text || bind.text} ${older}`.trim(), bind);
+  }
+  if (bind) return reason("pass", "coverage", `${bind.text} ${bind.conditions.older && !bind.text.includes(bind.conditions.older) ? bind.conditions.older : ""}`.trim(), bind);
+  if (cap) return reason("pass", "coverage", cap.text, cap);
+  return null;
 }
 
 function judgeHazards(input, live, drafts) {
@@ -320,6 +350,24 @@ function judgeClaims(input, live, drafts) {
 
 function evalRule(rule, input, scope) {
   const c = rule.conditions || {};
+  if (c.eligible_max != null && !c.note_only && input.coverageA != null) {
+    if (input.coverageA > Number(c.eligible_max)) {
+      return { effect: "fail", field: "coverage", sentence: `${c.over_text || rule.text} You entered ${money(input.coverageA)}. ${c.older || ""}`.trim() };
+    }
+    return { effect: "pass", field: "coverage", sentence: rule.text };
+  }
+  if (c.bind_max != null && !c.note_only && input.coverageA != null) {
+    if (input.coverageA > Number(c.bind_max)) {
+      return { effect: "soft", field: "coverage", sentence: `${c.over_text || rule.text} ${c.older || ""}`.trim() };
+    }
+    return { effect: "pass", field: "coverage", sentence: rule.text };
+  }
+  if (c.seasonal_primary_ok && (input.occupancy === "seasonal" || input.occupancy === "secondary")) {
+    return { effect: "pass", field: "occupancy", sentence: rule.text };
+  }
+  if (c.central_alarm_above != null && input.coverageA != null && input.coverageA > Number(c.central_alarm_above)) {
+    return { effect: "soft", field: "alarm", sentence: rule.text };
+  }
   if (rule.ruleType === "appetite_no") {
     if (appetiteHits(rule, input)) return { effect: "fail", field: "line", sentence: appetiteSentence(rule.carrier, rule, false) };
     if (needsOccupancy(rule) && !input.occupancy && scope === "full") return { effect: "unknown", field: "occupancy", sentence: "Tell us who lives there." };
@@ -481,6 +529,8 @@ function normalizeRule(rule) {
     sourceUrl: rule.sourceUrl || rule.source_url || "",
     lastVerified: rule.lastVerified || rule.last_verified || "",
     sourceSender: rule.sourceSender || rule.source_sender || "",
+    sourceSubject: rule.sourceSubject || rule.source_subject || "",
+    quote: rule.quote || "",
   };
 }
 

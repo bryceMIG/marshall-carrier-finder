@@ -96,6 +96,55 @@ test("multi-fact answers use every fact and do not reject an unknown roof type",
   assert.match(wire.text, /Yes, they will take it|Maybe, ask the carrier first|No, they won't take it/);
 });
 
+test("AAA carrier emails win over the older guides", async () => {
+  const mid = await answerQuestion("Will AAA take an HO3 with coverage A of $2,000,000?");
+  assert.equal(mid.fallback, false);
+  assert.equal(mid.groups.no.some((card) => card.name === "AAA"), false);
+  const aaa = mid.groups.maybe.find((card) => card.name === "AAA");
+  assert.ok(aaa, "AAA should be in the maybe group");
+  const midText = `${mid.text} ${aaa.reasons.map((row) => `${row.sentence} ${row.from}`).join(" ")}`;
+  assert.match(midText, /October 13, 2026/);
+  assert.match(midText, /July 16, 2025/);
+  assert.match(midText, /1a135a1966fd0806/);
+  assert.match(midText, /Ease of Doing Business/);
+  assert.match(midText, /H3 agent binding authority increased from \$1 million to \$1\.5 million/);
+  assert.doesNotMatch(midText, /citizens/i);
+
+  const high = await answerQuestion("Will AAA take an HO3 with coverage A of $4,000,000?");
+  assert.equal(high.groups.no.some((card) => card.name === "AAA"), true);
+  assert.match(high.text, /\$3,000,000/);
+  assert.match(high.text, /October 13, 2026/);
+
+  const shutters = await answerQuestion("Does AAA still require shutters on a home built before 1995 within 3 miles of the coast?");
+  assert.match(shutters.text, /August 18, 2026/);
+  assert.match(shutters.text, /November 13, 2024/);
+  assert.match(shutters.text, /1a015194d7a3ac5a/);
+  assert.match(shutters.text, /no longer be required/);
+  assert.match(shutters.text, /Jay Marshall/);
+  assert.doesNotMatch(shutters.text, /citizens/i);
+
+  const seasonal = await answerQuestion("Does a seasonal AAA home still need the primary home with AAA?");
+  assert.match(seasonal.text, /October 13, 2026/);
+  assert.match(seasonal.text, /October 2, 2023/);
+  assert.match(seasonal.text, /no longer require the Primary Home to be insured with ACG/);
+  assert.match(seasonal.text, /1a135a1966fd0806/);
+
+  const zips = await answerQuestion("Did AAA pause the wind-ineligible zip list?");
+  assert.match(zips.text, /paused/i);
+  assert.match(zips.text, /Monroe/);
+  assert.match(zips.text, /August 18, 2026/);
+  assert.match(zips.text, /February 6, 2023/);
+  assert.doesNotMatch(zips.text, /citizens/i);
+
+  const rows = await sql(
+    "select id, status, confidence, source_kind, source_sender, source_subject from rules where id like 'aaa-2026-%'",
+  );
+  assert.ok(rows.length >= 8);
+  assert.ok(rows.every((row) => row.status === "live" && row.confidence === "HIGH" && row.source_kind === "carrier_email"));
+  assert.ok(rows.some((row) => row.source_sender.startsWith("AAA for Independent Agents")));
+  assert.ok(rows.some((row) => row.source_sender.startsWith("Jay Marshall")));
+});
+
 test("admin edits are audited and agent flags show up", async () => {
   const before = await sql("select text from rules where id = $1", ["AR-1-travelers-no-bop"]);
   assert.ok(before[0]);

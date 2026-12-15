@@ -93,13 +93,32 @@ export function citationLine(rule) {
   }
   if (rule.sourceKind === "carrier_email") {
     const when = plainDate(rule.sourceDate);
-    return `From: An email from the company${when ? `, ${when}` : ""}.`;
+    const who = rule.sourceSender || "the company";
+    const subject = rule.sourceSubject ? ` Subject: ${rule.sourceSubject}.` : "";
+    const mid = messageId(rule.sourceUrl);
+    const msg = mid ? ` Message ${mid}.` : "";
+    const quote = rule.quote ? ` Quote: ${rule.quote}` : "";
+    return scrubCarrierName(`From: ${who}${when ? `, ${when}` : ""}.${subject}${msg}${quote}`);
   }
   if (rule.sourceKind === "logins_sheet") return "From: An old office list. Check this first.";
   const when = plainDate(rule.sourceDate);
   const page = rule.page ? `, page ${rule.page}` : "";
   const name = rule.sourceLabel || "the guide";
   return `From: ${name}${when ? `, ${when}` : ""}${page}.`;
+}
+
+function messageId(url) {
+  const match = String(url || "").match(/([0-9a-f]{12,})(?:\?|$)/i);
+  return match ? match[1] : "";
+}
+
+function scrubCarrierName(text) {
+  return String(text || "")
+    .replace(/\bcitizens\s+wind pool\b/gi, "wind pool")
+    .replace(/\bcitizens\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;])/g, "$1")
+    .trim();
 }
 
 export function asObj(v) {

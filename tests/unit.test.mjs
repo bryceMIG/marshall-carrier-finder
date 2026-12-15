@@ -6,6 +6,7 @@ import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
 import { judgeAll } from "../src/lib/evaluate.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
+import { citationLine } from "../src/lib/format.mjs";
 import { gateDecision, isMarshallEmail, staffResponse } from "../src/lib/gate.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
@@ -278,6 +279,95 @@ test("unknown roof type is never a no, and a low list cannot say yes", () => {
   assert.equal(sheet.yes.length, 0);
   assert.equal(sheet.no.length, 0);
   assert.equal(sheet.maybe[0].sheetOnly, true);
+});
+
+test("AAA email limits beat the older guide and keep the older date", () => {
+  const email = {
+    id: "bind",
+    status: "live",
+    line: "HO3",
+    ruleType: "limit",
+    confidence: "HIGH",
+    sourceKind: "carrier_email",
+    sourceDate: "2026-10-13",
+    sourceSender: "AAA for Independent Agents (The Auto Club Group), forwarded by Dan Gugino",
+    sourceSubject: "Reminder: Underwriting Updates Supporting Ease of Doing Business",
+    sourceUrl: "https://mail.google.com/mail/u/?authuser=bryce@marshallig.com#all/1a135a1966fd0806",
+    quote: "H3 agent binding authority increased from $1 million to $1.5 million.",
+    text: "AAA will bind an HO3 up to $1,500,000. An older guide from July 16, 2025 said coverage over $1,000,000 needs approval. We use the October 13, 2026 email.",
+    conditions: {
+      bind_max: 1500000,
+      over_text: "Ask AAA first. This HO3 is over the $1,500,000 bind limit. It can still be eligible up to $3,000,000.",
+      older: "An older guide from July 16, 2025 said coverage over $1,000,000 needs approval. We use the October 13, 2026 email.",
+    },
+  };
+  const cap = {
+    ...email,
+    id: "cap",
+    quote: "H3 eligibility increased from $2 million to $3 million.",
+    text: "AAA can take an HO3 up to $3,000,000. An older guide from July 16, 2025 said an HO3 over $1,500,000 is out. We use the October 13, 2026 email.",
+    conditions: {
+      eligible_max: 3000000,
+      over_text: "AAA will not take an HO3 over $3,000,000.",
+      older: "An older guide from July 16, 2025 said an HO3 over $1,500,000 is out. We use the October 13, 2026 email.",
+    },
+  };
+  const older = {
+    id: "old",
+    status: "live",
+    line: "HO3",
+    ruleType: "limit",
+    confidence: "HIGH",
+    sourceKind: "carrier_email",
+    sourceDate: "2026-08-18",
+    text: "AAA targeted HO3 bind authority of $1,500,000.",
+    conditions: { bind_max: 1500000, note_only: true, topic: "limits-preview" },
+  };
+  const carrier = { name: "AAA", rules: [email, cap, older], guides: [{ lines: ["HO3"] }] };
+  const mid = judgeAll([carrier], { line: "HO3", coverageA: 2000000, factKeys: ["coverageA"], asked: { coverageA: true } }, "stated");
+  assert.equal(mid.no.length, 0);
+  assert.equal(mid.maybe[0].name, "AAA");
+  const midText = `${mid.maybe[0].reasons[0].sentence} ${mid.maybe[0].reasons[0].from}`;
+  assert.match(midText, /October 13, 2026/);
+  assert.match(midText, /July 16, 2025/);
+  assert.match(midText, /1a135a1966fd0806/);
+  assert.match(midText, /H3 agent binding authority increased from \$1 million to \$1\.5 million/);
+  const high = judgeAll([carrier], { line: "HO3", coverageA: 4000000, factKeys: ["coverageA"], asked: { coverageA: true } }, "stated");
+  assert.equal(high.no[0].name, "AAA");
+  const cite = citationLine({
+    sourceKind: "carrier_email",
+    sourceDate: "2026-08-18",
+    sourceSender: "Jay Marshall, passed along by Dan Gugino",
+    sourceSubject: "AAA",
+    sourceUrl: "https://mail.google.com/mail/u/?authuser=bryce@marshallig.com#all/1a015194d7a3ac5a",
+    quote: "Distance to coast requirements, Monroe county restrictions, and Citizens wind pool restrictions to remain in place",
+  });
+  assert.match(cite, /Jay Marshall/);
+  assert.match(cite, /August 18, 2026/);
+  assert.match(cite, /Subject: AAA/);
+  assert.match(cite, /1a015194d7a3ac5a/);
+  assert.doesNotMatch(cite, /citizens/i);
+  assert.match(cite, /wind pool/);
+  const shutter = judgeAll(
+    [{
+      name: "AAA",
+      rules: [{
+        id: "shutters",
+        status: "live",
+        line: "HO3",
+        ruleType: "eligibility_requirement",
+        confidence: "HIGH",
+        sourceKind: "carrier_email",
+        sourceDate: "2026-08-18",
+        text: "AAA does not need shutters.",
+        conditions: { topic: "shutters", shutters_waived_before_year: 1995 },
+      }],
+      guides: [{ lines: ["HO3"] }],
+    }],
+    { line: "HO3", factKeys: [], asked: {} },
+    "full",
+  );
+  assert.equal(shutter.yes.length, 0);
 });
 
 test("screen words stay easy to read", () => {

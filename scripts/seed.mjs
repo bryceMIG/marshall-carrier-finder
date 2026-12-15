@@ -6,7 +6,7 @@ import { closeDb, sql } from "../src/lib/db.mjs";
 import { extractPageRules, linesFromRaw } from "../src/lib/extract.mjs";
 import { isHiddenName, looksLikeCredential, safeHref } from "../src/lib/format.mjs";
 
-const VERSION = "2026-12-15.4";
+const VERSION = "2026-12-15.6";
 const RENAMES = {
   "Stand Insurance": "Stand",
   Sagesure: "SageSure",
@@ -311,10 +311,58 @@ async function main() {
     }
   }
   const freshSkipped = freshFile.skipped || [];
+  const aaaFile = JSON.parse(readFileSync("data/aaa-emails.json", "utf8"));
+  let aaaPageId = 920001;
+  for (const item of aaaFile.guides || []) {
+    const shown = displayName(item.carrier);
+    const ownRules = (aaaFile.rules || []).filter((rule) => rule.guideId === item.id);
+    guideMeta.push({
+      id: item.id,
+      shown,
+      line: item.lineRaw || "",
+      lines: item.lines || ["HO3"],
+      title: item.title,
+      date: item.date || "",
+      rankDate: item.date || "",
+      rankExempt: true,
+      skipExtract: true,
+      confidence: "HIGH",
+      isLatest: true,
+      source_kind: "carrier_email",
+      parse_status: "ok",
+      n_pages: 1,
+      n_needs_check: 0,
+      link: item.link,
+      notes: item.notes || "",
+      sender: item.sender || "",
+      subject: item.subject || "",
+      stale: false,
+      plain: item.plain || plainTitle(shown, item.lines || ["HO3"]),
+    });
+    pages.push({
+      id: aaaPageId,
+      guide_id: item.id,
+      page: 1,
+      text: [
+        `From: ${item.sender}`,
+        `Date: ${item.date}`,
+        `Subject: ${item.subject}`,
+        `Message: ${item.messageId}`,
+        "",
+        ...ownRules.map((rule) => rule.quote.replace(/\bcitizens\s+wind pool\b/gi, "wind pool").replace(/\bcitizens\b/gi, "")),
+      ].join("\n"),
+      method: "email",
+      ocr_conf: null,
+      needs_check: 0,
+      check_reason: "",
+    });
+    aaaPageId += 1;
+  }
 
   const newest = new Map();
   const guideRank = (g) => g.rankDate || g.date || "";
   for (const g of guideMeta) {
+    if (g.rankExempt) continue;
     for (const line of g.lines.length ? g.lines : ["HO3"]) {
       const key = `${g.shown}|${line}`;
       if ((newest.get(key) || "") < guideRank(g)) newest.set(key, guideRank(g));
@@ -345,8 +393,8 @@ async function main() {
       g.fresh ? false : Boolean(g.stale) || (g.date && g.date < "2024-12-15"),
       g.notes || "",
       g.folder_link || "",
-      g.source_kind === "carrier_email" ? (g.id === 10000 ? "Trident Reciprocal, forwarded by Dan Gugino" : "Maggie Grignon") : "",
-      g.source_kind === "carrier_email" ? (g.title || "") : "",
+      g.sender || (g.source_kind === "carrier_email" ? (g.id === 10000 ? "Trident Reciprocal, forwarded by Dan Gugino" : "Maggie Grignon") : ""),
+      g.subject || (g.source_kind === "carrier_email" ? (g.title || "") : ""),
     ]),
   );
 
@@ -379,7 +427,7 @@ async function main() {
   let ruleN = 0;
   for (const p of pages) {
     const g = byGuide.get(p.guide_id);
-    if (!g || isHiddenName(g.shown)) continue;
+    if (!g || g.skipExtract || isHiddenName(g.shown)) continue;
     const text = String(p.text || "");
     if (!text.trim()) continue;
     const lines = g.lines.length ? g.lines : [];
@@ -395,8 +443,8 @@ async function main() {
       sourceLabel: g.plain,
       sourceUrl: safeHref(g.link) || "",
       sourceDate: g.date || "",
-      sender: g.source_kind === "carrier_email" ? "the company" : "",
-      subject: g.source_kind === "carrier_email" ? g.title : "",
+      sender: g.sender || (g.source_kind === "carrier_email" ? "the company" : ""),
+      subject: g.subject || (g.source_kind === "carrier_email" ? g.title : ""),
       isLatest: hasNewer ? false : g.isLatest,
     });
     for (const rule of extracted) {
@@ -501,11 +549,43 @@ async function main() {
     ]);
   });
 
-  console.log("seed: rules", ruleRows.length + agencyRules.length + sheetRules.length);
+  const aaaRules = [];
+  for (const rule of aaaFile.rules || []) {
+    const guide = (aaaFile.guides || []).find((item) => item.id === rule.guideId);
+    if (!guide) continue;
+    const carrierId = idByName.get(displayName(guide.carrier));
+    if (!carrierId) continue;
+    aaaRules.push([
+      rule.id,
+      carrierId,
+      rule.line || "HO3",
+      rule.ruleType || "underwriting_note",
+      rule.text,
+      JSON.stringify(rule.conditions || {}),
+      false,
+      "carrier_email",
+      guide.plain || "An email from the company",
+      guide.id,
+      1,
+      guide.link,
+      guide.date,
+      guide.sender || "",
+      guide.subject || "",
+      rule.quote || "",
+      "HIGH",
+      "live",
+      false,
+      asDate(guide.date),
+      "",
+    ]);
+  }
+
+  console.log("seed: rules", ruleRows.length + agencyRules.length + sheetRules.length + aaaRules.length);
   const ruleCols = ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"];
   await insertChunk("rules", ruleCols, ruleRows, 40);
   await insertChunk("rules", ruleCols, agencyRules, 20);
   await insertChunk("rules", ruleCols, sheetRules, 40);
+  await insertChunk("rules", ruleCols, aaaRules, 20);
 
   console.log("seed: conflicts");
   const liveNums = await sql(
@@ -560,6 +640,16 @@ async function main() {
     conflicts += 1;
   }
 
+  const aaaId = idByName.get("AAA");
+  for (const row of aaaFile.conflicts || []) {
+    if (!aaaId) break;
+    await sql(
+      "insert into conflicts (carrier_id, field_name, summary, rule_a, rule_b, status) values ($1,$2,$3,$4,$5,$6)",
+      [aaaId, row.field, row.summary, row.ruleA, row.ruleB, "open"],
+    );
+    conflicts += 1;
+  }
+
   console.log("seed: search index");
   try {
     await sql("update guide_pages set tsv = to_tsvector('simple', left(coalesce(text, ''), 100000))");
@@ -602,6 +692,13 @@ async function main() {
       link: FRESH_LINK,
     })),
     freshSkipped,
+    carrierEmails: (aaaFile.guides || []).map((item) => ({
+      carrier: item.carrier,
+      subject: item.subject,
+      date: item.date,
+      sender: item.sender,
+      messageId: item.messageId,
+    })),
   };
   await sql("insert into seed_meta (k, v) values ($1, $2)", ["version", VERSION]);
   await sql("insert into seed_meta (k, v) values ($1, $2)", ["summary", JSON.stringify(summary)]);

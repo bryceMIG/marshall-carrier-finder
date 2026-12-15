@@ -1,0 +1,250 @@
+{
+  "guides": [
+    {
+      "id": 10002,
+      "carrier": "AAA",
+      "title": "Reminder: Underwriting Updates Supporting Ease of Doing Business",
+      "plain": "AAA email, October 13, 2026",
+      "lineRaw": "HO3;HO6",
+      "lines": ["HO3", "HO6"],
+      "date": "2026-10-13",
+      "sender": "AAA for Independent Agents (The Auto Club Group), forwarded by Dan Gugino",
+      "subject": "Reminder: Underwriting Updates Supporting Ease of Doing Business",
+      "messageId": "1a135a1966fd0806",
+      "link": "https://mail.google.com/mail/u/?authuser=bryce@marshallig.com#all/1a135a1966fd0806",
+      "notes": "Forward 1a135a1966fd0806 has the full AAA update. Direct copy 1a13592f25cd579b is a different Jim's Corner note. No attachments. Florida effective September 18, 2026, new business and renewal."
+    },
+    {
+      "id": 10003,
+      "carrier": "AAA",
+      "title": "AAA",
+      "plain": "AAA email, August 18, 2026",
+      "lineRaw": "HO3;HO6;personal auto",
+      "lines": ["HO3", "HO6", "personal auto"],
+      "date": "2026-08-18",
+      "sender": "Jay Marshall, passed along by Dan Gugino",
+      "subject": "AAA",
+      "messageId": "1a015194d7a3ac5a",
+      "link": "https://mail.google.com/mail/u/?authuser=bryce@marshallig.com#all/1a015194d7a3ac5a",
+      "notes": "Jay Marshall sent this to the Marshall team on August 18, 2026. Dan Gugino re-forwarded it on December 15, 2026 as message 1a279e8894af2d54. The owner counts it as a carrier source. No attachment was on the message. Effective August 15, 2026. Binding and seasonal changes were targeted for September 2026."
+    }
+  ],
+  "rules": [
+    {
+      "id": "aaa-2026-10-13-high-value",
+      "guideId": 10002,
+      "line": "HO3",
+      "ruleType": "limit",
+      "text": "AAA calls a home high value at $1,000,000. The old mark was $750,000.",
+      "quote": "The High Value Home definition threshold increases from $750,000 to $1 million.",
+      "conditions": { "topic": "high-value", "high_value_min": 1000000 }
+    },
+    {
+      "id": "aaa-2026-10-13-ho3-bind",
+      "guideId": 10002,
+      "line": "HO3",
+      "ruleType": "limit",
+      "text": "AAA will bind an HO3 up to $1,500,000. An older guide from July 16, 2025 said coverage over $1,000,000 needs approval. We use the October 13, 2026 email.",
+      "quote": "H3 agent binding authority increased from $1 million to $1.5 million.",
+      "conditions": {
+        "bind_max": 1500000,
+        "over_text": "Ask AAA first. This HO3 is over the $1,500,000 bind limit. It can still be eligible up to $3,000,000.",
+        "older": "An older guide from July 16, 2025 said coverage over $1,000,000 needs approval. We use the October 13, 2026 email."
+      }
+    },
+    {
+      "id": "aaa-2026-10-13-ho3-max",
+      "guideId": 10002,
+      "line": "HO3",
+      "ruleType": "limit",
+      "text": "AAA can take an HO3 up to $3,000,000. An older guide from July 16, 2025 said an HO3 over $1,500,000 is out. We use the October 13, 2026 email.",
+      "quote": "H3 eligibility increased from $2 million to $3 million.",
+      "conditions": {
+        "eligible_max": 3000000,
+        "over_text": "AAA will not take an HO3 over $3,000,000.",
+        "older": "An older guide from July 16, 2025 said an HO3 over $1,500,000 is out. We use the October 13, 2026 email."
+      }
+    },
+    {
+      "id": "aaa-2026-10-13-alarm",
+      "guideId": 10002,
+      "line": "HO3",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA needs a central burglar and fire alarm only above $1,500,000. An older guide from January 18, 2023 used $500,000. We use the October 13, 2026 email.",
+      "quote": "The threshold requiring activated burglar and fire alarm systems with central reporting increased from $1 million to $1.5 million.",
+      "conditions": { "topic": "alarm", "central_alarm_above": 1500000 }
+    },
+    {
+      "id": "aaa-2026-10-13-ho6-bind",
+      "guideId": 10002,
+      "line": "HO6",
+      "ruleType": "limit",
+      "text": "AAA will bind an HO6 up to $1,500,000. An older guide from July 16, 2025 said an HO6 over $1,100,000 is out. We use the October 13, 2026 email.",
+      "quote": "H6 agent binding authority increased from $750,000 to $1.5 million.",
+      "conditions": {
+        "bind_max": 1500000,
+        "over_text": "Ask AAA first. This HO6 is over the $1,500,000 bind limit. It can still be eligible up to $2,000,000.",
+        "older": "An older guide from July 16, 2025 said an HO6 over $1,100,000 is out. We use the October 13, 2026 email."
+      }
+    },
+    {
+      "id": "aaa-2026-10-13-ho6-max",
+      "guideId": 10002,
+      "line": "HO6",
+      "ruleType": "limit",
+      "text": "AAA can take an HO6 up to $2,000,000. An older guide from July 16, 2025 said an HO6 over $1,100,000 is out. We use the October 13, 2026 email.",
+      "quote": "H6 eligibility increased from $750,000 to $2 million.",
+      "conditions": {
+        "eligible_max": 2000000,
+        "over_text": "AAA will not take an HO6 over $2,000,000.",
+        "older": "An older guide from July 16, 2025 said an HO6 over $1,100,000 is out. We use the October 13, 2026 email."
+      }
+    },
+    {
+      "id": "aaa-2026-10-13-seasonal",
+      "guideId": 10002,
+      "line": "*",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA does not need the primary home to be with AAA for a seasonal home. An older manual from October 2, 2023 said the primary home had to be with ACG. We use the October 13, 2026 email.",
+      "quote": "H3 and H6 Seasonal Homes no longer require the Primary Home to be insured with ACG.",
+      "conditions": { "topic": "seasonal", "seasonal_primary_ok": true }
+    },
+    {
+      "id": "aaa-2026-10-13-aerial",
+      "guideId": 10002,
+      "line": "*",
+      "ruleType": "underwriting_note",
+      "text": "AAA now uses aerial photos in underwriting. In Florida, new business starts September 21, 2026. Renewals start March 5, 2027.",
+      "quote": "Aerial Imagery capabilities are now live across the ACG footprint",
+      "conditions": { "topic": "aerial" }
+    },
+    {
+      "id": "aaa-2026-08-18-zip",
+      "guideId": 10003,
+      "line": "HO3",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA paused the wind-ineligible zip list. Distance to the coast, Monroe County, and wind pool rules still apply. Older zip guides from February 6, 2023 and March 26, 2024 listed those zips. We use the August 18, 2026 email.",
+      "quote": "Wind-Ineligible ZIP CODE list paused – Current wind-ineligible zip code restriction will be paused (Distance to coast requirements, Monroe county restrictions, and Citizens wind pool restrictions to remain in place)",
+      "conditions": { "topic": "zip", "wind_zip_paused": true }
+    },
+    {
+      "id": "aaa-2026-08-18-shutters",
+      "guideId": 10003,
+      "line": "HO3",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA does not need shutters or impact windows for a home built before 1995 within 3 miles of the coast. An older guide from November 13, 2024 said those homes need shutters. We use the August 18, 2026 email.",
+      "quote": "Hurricane Protection Requirement paused – Homes built prior to 1995, hurricane shutters and/or impact-resistant windows will no longer be required for risks located within three (3) miles of the coast",
+      "conditions": { "topic": "shutters", "shutters_waived_before_year": 1995, "within_feet": 15840 }
+    },
+    {
+      "id": "aaa-2026-08-18-fbc",
+      "guideId": 10003,
+      "line": "HO3",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA does not need a wind-mit certified FBC roof for a home built before 2002. Roof age and roof type rules still apply. An older guide from November 13, 2024 required that form. We use the August 18, 2026 email.",
+      "quote": "Wind-Mitigation-Certified Roof Requirement removed – Homes built prior to 2002, a wind-mitigation-certified Florida Building Code (FBC) roof will no longer be required for eligibility (Existing roof age/material eligibility requirements will remain unchanged; a wind-mitigation inspection form will no longer be required solely for roof eligibility...)",
+      "conditions": { "topic": "fbc", "fbc_waived_before_year": 2002 }
+    },
+    {
+      "id": "aaa-2026-08-18-limits",
+      "guideId": 10003,
+      "line": "HO3",
+      "ruleType": "limit",
+      "text": "AAA targeted HO3 bind authority of $1,500,000 and eligibility to $3,000,000 for September 2026. The October 13, 2026 email is the one we use.",
+      "quote": "Package Home to $1.5MM Agent Authority; UW Approval up to $3MM (Condo to $1.5MM; UW Approval to $2MM)",
+      "conditions": { "topic": "limits-preview", "bind_max": 1500000, "note_only": true }
+    },
+    {
+      "id": "aaa-2026-08-18-seasonal",
+      "guideId": 10003,
+      "line": "*",
+      "ruleType": "underwriting_note",
+      "text": "AAA said seasonal and secondary home rules would expand in September 2026. The October 13, 2026 email is the one we use.",
+      "quote": "Guidelines for seasonal and secondary residences to expand",
+      "conditions": { "topic": "seasonal-preview" }
+    },
+    {
+      "id": "aaa-2026-08-18-bi",
+      "guideId": 10003,
+      "line": "personal auto",
+      "ruleType": "eligibility_requirement",
+      "text": "AAA paused the prior 10/20 bodily injury requirement. The premier, chargeable incident, and homeowner requirements are paused too.",
+      "quote": "Prior 10/20 Bodily Injury Requirement paused – No premier level requirement; no chargeable incident requirement paused; homeowner requirement paused",
+      "conditions": { "topic": "bi", "prior_bi_paused": "10/20" }
+    },
+    {
+      "id": "aaa-2026-08-18-nb-incidents",
+      "guideId": 10003,
+      "line": "personal auto",
+      "ruleType": "limit",
+      "text": "AAA new auto business allows up to 3 incidents per driver and up to 2 at-fault incidents. Major violations are still out. An older guide from January 18, 2023 said 3 or more incidents is out. We use the August 18, 2026 email.",
+      "quote": "Will expand to allow up to 3 incidents per driver and up to 2 at-fault incidents (Major violations still prohibited)",
+      "conditions": { "topic": "incidents", "max_incidents": 3, "max_at_fault": 2 }
+    },
+    {
+      "id": "aaa-2026-08-18-renew-incidents",
+      "guideId": 10003,
+      "line": "personal auto",
+      "ruleType": "limit",
+      "text": "AAA auto renewals allow up to 3 minor violations, 2 at-fault incidents, and 3 combined losses. Two or more major violations are still out.",
+      "quote": "Will expand to allow up to 3 minor violations, 2 at-fault incidents, and 3 combined NAF, AF, and Comp losses. (2+ major violations still prohibited)",
+      "conditions": { "topic": "renew-incidents", "max_minor": 3, "max_at_fault": 2 }
+    }
+  ],
+  "conflicts": [
+    {
+      "field": "bind_max",
+      "ruleA": "aaa-2026-10-13-ho3-bind",
+      "ruleB": "guide-5-p1",
+      "summary": "AAA email of October 13, 2026 says an agent can bind an HO3 up to $1,500,000. The July 16, 2025 package guide says coverage over $1,000,000 needs approval. We use the October 13, 2026 email."
+    },
+    {
+      "field": "eligible_max",
+      "ruleA": "aaa-2026-10-13-ho3-max",
+      "ruleB": "guide-5-p1",
+      "summary": "AAA email of October 13, 2026 says an HO3 is eligible up to $3,000,000. The July 16, 2025 package guide says an HO3 over $1,500,000 is out. We use the October 13, 2026 email."
+    },
+    {
+      "field": "eligible_max",
+      "ruleA": "aaa-2026-10-13-ho6-max",
+      "ruleB": "guide-5-p1",
+      "summary": "AAA email of October 13, 2026 says an HO6 is eligible up to $2,000,000 and can be bound to $1,500,000. The July 16, 2025 package guide says an HO6 over $1,100,000 is out. We use the October 13, 2026 email."
+    },
+    {
+      "field": "central_alarm_above",
+      "ruleA": "aaa-2026-10-13-alarm",
+      "ruleB": "guide-14-p1",
+      "summary": "AAA email of October 13, 2026 says a central alarm is required only above $1,500,000. The January 18, 2023 guide used $500,000. We use the October 13, 2026 email."
+    },
+    {
+      "field": "seasonal_primary",
+      "ruleA": "aaa-2026-10-13-seasonal",
+      "ruleB": "guide-7-p6",
+      "summary": "AAA email of October 13, 2026 says a seasonal home does not need the primary home with AAA. The October 2, 2023 manual said the primary home had to be with ACG. We use the October 13, 2026 email."
+    },
+    {
+      "field": "wind_zip",
+      "ruleA": "aaa-2026-08-18-zip",
+      "ruleB": "guide-16-p1",
+      "summary": "AAA email of August 18, 2026 pauses the wind-ineligible zip list. Distance to the coast, Monroe County, and wind pool rules still apply. The February 6, 2023 and March 26, 2024 zip guides listed those zips. We use the August 18, 2026 email."
+    },
+    {
+      "field": "shutters",
+      "ruleA": "aaa-2026-08-18-shutters",
+      "ruleB": "guide-12-p2",
+      "summary": "AAA email of August 18, 2026 says a home built before 1995 within 3 miles of the coast does not need shutters or impact windows. The November 13, 2024 guide required them. We use the August 18, 2026 email."
+    },
+    {
+      "field": "fbc_roof",
+      "ruleA": "aaa-2026-08-18-fbc",
+      "ruleB": "guide-12-p2",
+      "summary": "AAA email of August 18, 2026 says a home built before 2002 does not need a wind-mit certified FBC roof. Roof age and roof type rules still apply. The November 13, 2024 guide required that form. We use the August 18, 2026 email."
+    },
+    {
+      "field": "max_incidents",
+      "ruleA": "aaa-2026-08-18-nb-incidents",
+      "ruleB": "guide-14-p2",
+      "summary": "AAA email of August 18, 2026 allows up to 3 auto incidents per driver and 2 at-fault incidents. The January 18, 2023 guide said 3 or more incidents is out. We use the August 18, 2026 email."
+    }
+  ]
+}

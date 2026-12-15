@@ -123,11 +123,66 @@ export async function runFind(merged) {
   return { groups, banner, parsed: merged };
 }
 
+function aaaTopic(question) {
+  const q = String(question || "");
+  if (/shutter|impact[- ]resistant window|impact window/i.test(q)) return "shutters";
+  if (/wind[- ]mit|fbc roof|florida building code/i.test(q)) return "fbc";
+  if (/wind[- ]ineligible|ineligible zip|zip code list/i.test(q)) return "zip";
+  if (/aerial/i.test(q)) return "aerial";
+  if (/high[- ]value/i.test(q)) return "high-value";
+  if (/central (station )?alarm|burglar and fire alarm|central reporting/i.test(q)) return "alarm";
+  if (/(seasonal|secondary)/i.test(q) && /primary/i.test(q)) return "seasonal";
+  if (/10\/20|bodily injury/i.test(q)) return "bi";
+  if (/at-fault/i.test(q) || (/incident/i.test(q) && /\b(auto|driver|aaa)\b/i.test(q))) return "incidents";
+  return "";
+}
+
+function directCarrierTopic(all, topic) {
+  const hits = [];
+  for (const carrier of all) {
+    if (isHiddenName(carrier.name)) continue;
+    for (const rule of carrier.rules || []) {
+      const conditions = asObj(rule.conditions);
+      if (rule.status !== "live" || conditions.topic !== topic) continue;
+      hits.push(rule);
+    }
+  }
+  hits.sort((a, b) => String(b.source_date || b.sourceDate || "").localeCompare(String(a.source_date || a.sourceDate || "")));
+  const rule = hits[0];
+  if (!rule) return null;
+  const cite = citationLine({
+    sourceKind: rule.source_kind || rule.sourceKind,
+    sourceDate: rule.source_date || rule.sourceDate,
+    sourceSender: rule.source_sender || rule.sourceSender,
+    sourceSubject: rule.source_subject || rule.sourceSubject,
+    sourceUrl: rule.source_url || rule.sourceUrl,
+    quote: rule.quote,
+    sourceLabel: rule.source_label || rule.sourceLabel,
+    page: rule.page,
+    status: rule.status,
+    confidence: rule.confidence,
+  });
+  return {
+    text: `${rule.text}\n\n${cite}`,
+    groups: emptyGroups(),
+    banner: [],
+    fallback: false,
+    direct: true,
+  };
+}
+
 export async function answerQuestion(question) {
   const all = await loadBundle();
   const names = all.map((c) => ({ name: c.name, aliases: c.aliases }));
   const parsed = parseFacts(question, names);
   parsed.scope = "stated";
+  if (parsed.input.coverageA == null) {
+    const topic = aaaTopic(question);
+    if (topic) {
+      const direct = directCarrierTopic(all, topic);
+      if (direct) return { ...direct, parsed };
+    }
+  }
   if (parsed.input.roofProduct && parsed.factKeys.every((key) => key === "roofProduct")) {
     const solar = await answerSolarRoof();
     return solar ? { ...solar, parsed } : fallback();
