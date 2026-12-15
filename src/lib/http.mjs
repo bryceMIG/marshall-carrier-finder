@@ -1,23 +1,26 @@
-import { getIdentity } from "../../cursor/identity.js";
-import { gateDecision, staffResponse } from "./gate.mjs";
-import { safeBack, writeAllowed } from "./auth.mjs";
+import { viewerFromRequest, safeBack, writeAllowed } from "./auth.mjs";
 import { STRINGS } from "./copy.mjs";
 
+function adminOnly() {
+  return new Response(`<!doctype html><meta charset="utf-8"><title>${STRINGS.adminTitle}</title><p><a href="/admin">${STRINGS.adminTitle}</a></p>`, {
+    status: 403,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" },
+  });
+}
+
 export async function guardWrite(request) {
-  const identity = await getIdentity(request);
-  const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse() };
+  const viewer = await viewerFromRequest(request);
+  if (!viewer || viewer.role !== "admin") return { response: adminOnly() };
   if (!writeAllowed(request)) {
     return { response: new Response("Bad request", { status: 400, headers: { "cache-control": "private, no-store" } }) };
   }
-  return { viewer: gate.viewer };
+  return { viewer };
 }
 
 export async function guardRead(request) {
-  const identity = await getIdentity(request);
-  const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse() };
-  return { viewer: gate.viewer };
+  const viewer = await viewerFromRequest(request);
+  if (!viewer || viewer.role !== "admin") return { response: adminOnly() };
+  return { viewer };
 }
 
 export function finish(request, result) {

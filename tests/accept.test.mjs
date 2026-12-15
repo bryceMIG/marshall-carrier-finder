@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { STRINGS } from "../src/lib/copy.mjs";
 import { closeDb, sql } from "../src/lib/db.mjs";
@@ -7,6 +8,8 @@ import { mergeForm, parseFacts } from "../src/lib/facts.mjs";
 import { looksLikeCredential } from "../src/lib/format.mjs";
 import { addGuide, approveGuide, saveFlag, updateRule } from "../src/lib/mutations.mjs";
 import { pagesFromPdf } from "../src/lib/pdf-text.mjs";
+import { ACTIVE_CARRIERS } from "../src/lib/office-carriers.mjs";
+import { saveQuestionPost } from "../src/lib/question-post.mjs";
 
 const admin = { email: "bryce@marshallig.com", role: "admin", sub: "test-admin", stage: "production" };
 const agent = { email: "agent@marshallig.com", role: "agent", sub: "test-agent", stage: "production" };
@@ -27,39 +30,32 @@ test("acceptance answers", async () => {
   const selective = [...flood.groups.yes, ...flood.groups.maybe].find((c) => c.name === "Selective (NFIP)");
   assert.ok(selective, "Selective (NFIP) should be offered");
   assert.equal(flood.groups.no.some((c) => c.name === "Orion180"), true);
-  assert.equal(flood.groups.yes.some((c) => /citizens/i.test(c.name)), false);
 
   const min = await answerQuestion("Minimum Coverage A for Stand in Broward?");
-  assert.match(min.text, /\$750,000/);
-  assert.match(min.text, /Broward/);
-  assert.match(min.text, /Stand/);
-  assert.match(min.text, /Agency rule \(Bryce\)/);
-  assert.doesNotMatch(min.text, /\$1,000,000/);
+  assert.doesNotMatch(min.text, /\bStand\b/);
+  const standRow = await sql("select active from carriers where name = 'Stand'");
+  assert.equal(standRow[0].active, false);
+  const standRule = await sql(
+    "select r.text from rules r join carriers c on c.id = r.carrier_id where c.name = 'Stand' and r.text like '%750,000%'",
+  );
+  assert.ok(standRule.length > 0, "Stand's rule stays stored");
 
   const names = await listCarriers();
   const parsed = parseFacts("", names.map((c) => ({ name: c.name, aliases: c.aliases })));
   const merged = mergeForm(parsed, { line: "HO3", county: "Broward", coverageA: "600000" });
   const form = await runFind(merged);
-  const stand = form.groups.no.find((c) => c.name === "Stand");
-  assert.ok(stand, "Stand should be in the no group");
-  const standText = stand.reasons.map((r) => r.sentence).join(" ");
-  assert.match(standText, /\$750,000/);
-  assert.match(standText, /\$600,000/);
-  assert.match(standText, /Broward/);
+  assert.equal([...form.groups.yes, ...form.groups.maybe, ...form.groups.no].some((c) => c.name === "Stand"), false);
 
   const vacant = await answerQuestion("Who writes a vacant DP3 in Volusia?");
   const vacantOk = vacant.fallback || /From:|guide does not say|vacant/i.test(vacant.text);
   assert.equal(vacantOk, true);
-  assert.doesNotMatch(vacant.text, /citizens/i);
+  assert.match(vacant.text, /Citizens/);
 
   const missing = await answerQuestion("Can anyone write a houseboat with a zipline?");
   assert.equal(missing.fallback, true);
   assert.equal(missing.text, STRINGS.fallback);
 
-  const hidden = names.filter((c) => /citizens/i.test(c.name));
-  assert.equal(hidden.length, 0);
-  const blob = JSON.stringify({ bop, flood, min, form, vacant, missing });
-  assert.doesNotMatch(blob, /citizens/i);
+  assert.equal(names.some((carrier) => carrier.name === "Citizens"), true);
 });
 
 test("multi-fact answers use every fact and do not reject an unknown roof type", async () => {
@@ -78,7 +74,7 @@ test("multi-fact answers use every fact and do not reject an unknown roof type",
   const shingle = await answerQuestion("16 year old shingle roof and a diving board. who will take it in Broward?");
   assert.equal(shingle.fallback, false);
   assert.match(shingle.text, /16|shingle|roof/i);
-  assert.doesNotMatch(JSON.stringify(shingle), /citizens/i);
+  assert.match(shingle.text, /Citizens/);
 
   const flood = await answerQuestion("Flood for a tenant-occupied duplex with no prior coverage. who will take it?");
   assert.equal(flood.groups.no.some((c) => c.name === "Orion180"), true);
@@ -109,7 +105,6 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(midText, /1a135a1966fd0806/);
   assert.match(midText, /Ease of Doing Business/);
   assert.match(midText, /H3 agent binding authority increased from \$1 million to \$1\.5 million/);
-  assert.doesNotMatch(midText, /citizens/i);
 
   const high = await answerQuestion("Will AAA take an HO3 with coverage A of $4,000,000?");
   assert.equal(high.groups.no.some((card) => card.name === "AAA"), true);
@@ -122,7 +117,6 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(shutters.text, /1a015194d7a3ac5a/);
   assert.match(shutters.text, /no longer be required/);
   assert.match(shutters.text, /Jay Marshall/);
-  assert.doesNotMatch(shutters.text, /citizens/i);
 
   const seasonal = await answerQuestion("Does a seasonal AAA home still need the primary home with AAA?");
   assert.match(seasonal.text, /October 13, 2026/);
@@ -135,7 +129,7 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(zips.text, /Monroe/);
   assert.match(zips.text, /August 18, 2026/);
   assert.match(zips.text, /February 6, 2023/);
-  assert.doesNotMatch(zips.text, /citizens/i);
+  assert.match(zips.text, /Citizens wind pool/);
 
   const rows = await sql(
     "select id, status, confidence, source_kind, source_sender, source_subject from rules where id like 'aaa-2026-%'",
@@ -317,7 +311,7 @@ test("a new carrier stays out of search until an admin approves its first guide"
     body,
   };
   const hidden = await addGuide(admin, { ...base, newCarrier: { name: "Citizens", lines: ["HO3"], note: "" } });
-  assert.equal(hidden.error, "hidden");
+  assert.equal(hidden.error, "dup");
   const citizensAfter = await sql("select id from carriers where name = 'Citizens'");
   assert.equal(citizensAfter.length, citizensBefore.length);
   const dup = await addGuide(admin, { ...base, newCarrier: { name: "Tower Hill Insurance", lines: ["HO3"], note: "" } });
@@ -371,6 +365,131 @@ test("a new carrier stays out of search until an admin approves its first guide"
     await sql("delete from carriers where name = 'Tower Hill Insurance'");
     clearEngineCache();
   }
+});
+
+test("a question is saved only by a same-origin POST", async () => {
+  const home = readFileSync("src/app/page.js", "utf8");
+  const ask = readFileSync("src/app/ask/page.js", "utf8");
+  const route = readFileSync("src/app/api/question/route.js", "utf8");
+  assert.doesNotMatch(home, /logQuestion/);
+  assert.doesNotMatch(ask, /logQuestion/);
+  assert.match(home, /method="get"/);
+  assert.match(ask, /method="get"/);
+  assert.doesNotMatch(home, /api\/question/);
+  assert.match(route, /guardWrite/);
+  assert.doesNotMatch(route, /export async function GET/);
+  const before = await sql("select count(*)::int as n from question_log");
+  const getLink = await saveQuestionPost(
+    new Request("https://carrier-finder.apps.grok.bot/?q=who+takes+a+tesla+roof+from+a+get+link", { method: "GET" }),
+    admin,
+  );
+  assert.equal(getLink.status, 400);
+  const forged = new FormData();
+  forged.set("q", "who takes a tesla roof from a get link");
+  forged.set("back", "/");
+  const refused = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question", {
+    method: "POST",
+    headers: {
+      origin: "https://carrier-finder.apps.grok.bot",
+      "sec-fetch-site": "cross-site",
+    },
+    body: forged,
+  }), admin);
+  assert.equal(refused.status, 400);
+  const openLink = new FormData();
+  openLink.set("q", "who takes a tesla roof from a plain link");
+  openLink.set("back", "/");
+  const missingSite = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question?q=who+takes+a+tesla+roof", {
+    method: "POST",
+    headers: { origin: "https://carrier-finder.apps.grok.bot" },
+    body: openLink,
+  }), admin);
+  assert.equal(missingSite.status, 400);
+  const still = await sql("select count(*)::int as n from question_log where question like '%plain link%' or question like '%get link%'");
+  assert.equal(still[0].n, 0);
+  const form = new FormData();
+  form.set("q", "who takes a tesla roof");
+  form.set("back", "/ask");
+  form.set("log", "999999");
+  const saved = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question", {
+    method: "POST",
+    headers: { "sec-fetch-site": "same-origin" },
+    body: form,
+  }), admin);
+  assert.equal(saved.status, 303);
+  const location = saved.headers.get("location") || "";
+  assert.match(location, /\/ask\?/);
+  assert.match(location, /q=who\+takes\+a\+tesla\+roof|q=who%20takes%20a%20tesla%20roof/);
+  assert.match(location, /log=\d+/);
+  assert.doesNotMatch(location, /log=999999/);
+  const rows = await sql(
+    "select id, question from question_log where question like '%tesla roof%' order by id desc limit 1",
+  );
+  assert.match(rows[0].question, /tesla roof/);
+  await sql("delete from question_log where id = $1", [rows[0].id]);
+  const after = await sql("select count(*)::int as n from question_log");
+  assert.equal(after[0].n, before[0].n);
+});
+
+test("insolvent carriers stay in the library but not in answers", async () => {
+  const hidden = [
+    "Avatar",
+    "Florida Specialty",
+    "Gulfstream P&C",
+    "Southern Fidelity Insurance Company",
+    "St Johns",
+    "United P&C",
+    "Federated National",
+    "Lighthouse",
+  ];
+  const rows = await sql(
+    "select name, active, excluded from carriers where name = any($1::text[]) order by name",
+    [hidden],
+  );
+  assert.equal(rows.length, hidden.length);
+  assert.ok(rows.every((row) => row.active === false && row.excluded === false));
+  const guides = await sql(
+    "select count(*)::int as n from guides g join carriers c on c.id = g.carrier_id where c.name = any($1::text[])",
+    [hidden],
+  );
+  assert.ok(guides[0].n > 0);
+  clearEngineCache();
+  const names = (await listCarriers()).map((carrier) => carrier.name);
+  for (const name of hidden) assert.equal(names.includes(name), false);
+  const answer = await answerQuestion("who writes a vacant DP3 in Volusia?");
+  for (const name of hidden) assert.equal(answer.text.includes(name), false);
+  const active = await sql("select name from carriers where excluded = false and active = true order by name");
+  assert.deepEqual([...active.map((row) => row.name)].sort(), [...ACTIVE_CARRIERS].sort());
+  const citizens = await sql("select excluded, active from carriers where name = 'Citizens'");
+  assert.equal(citizens[0].excluded, false);
+  assert.equal(citizens[0].active, true);
+  const lloyds = await sql("select active from carriers where name = 'Lloyds(Federated)'");
+  assert.equal(lloyds[0].active, false);
+});
+
+test("free-text questions use cited guide rules", async () => {
+  const poly = await answerQuestion("who takes poly piping?", { liveOnly: true });
+  for (const name of ["Security First", "Viceroy", "Monarch National"]) {
+    const card = poly.groups.yes.find((carrier) => carrier.name === name);
+    assert.ok(card, `${name} should be yes for poly pipe`);
+    assert.match(card.reasons.map((row) => row.from).join(" "), /page \d+/);
+  }
+  const metal = await answerQuestion("who takes over 40 year metal", { liveOnly: true });
+  const tailrow = metal.groups.no.find((carrier) => carrier.name === "Tailrow");
+  assert.match(tailrow.reasons[0].from, /October 1, 2026, page 1/);
+  assert.match(tailrow.reasons[0].sentence, /40 years old/);
+  const edison = metal.groups.no.find((carrier) => carrier.name === "Edison");
+  assert.match(edison.reasons[0].from, /October 22, 2025, page 12/);
+  assert.match(edison.reasons[0].sentence, /30 years old/);
+  assert.equal(metal.groups.yes.some((carrier) => carrier.name === "Florida Peninsula"), false);
+  assert.equal(metal.groups.maybe.some((carrier) => carrier.name === "Florida Peninsula"), true);
+  const both = await answerQuestion("who will take a 16 year old shingle roof with a 16 year old water heater?", { liveOnly: true });
+  assert.equal(both.groups.yes.length, 0);
+  const citizens = both.groups.maybe.find((carrier) => carrier.name === "Citizens");
+  assert.match(citizens.reasons.map((row) => `${row.sentence} ${row.from}`).join(" "), /March 4, 2024, page 24/);
+  assert.match(citizens.reasons.map((row) => row.sentence).join(" "), /water heater/);
+  const hint = await answerQuestion("who takes a 16 year old roof", { liveOnly: true });
+  assert.match(hint.banner.join(" "), /Tip: add the roof type/);
 });
 
 test.after(async () => {

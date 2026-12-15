@@ -74,14 +74,14 @@ export function nameKey(name) {
 }
 
 export function findCloseCarrier(name, carriers) {
-  if (/\bcitizens?\b/i.test(String(name || "")) || isHiddenName(name)) return { error: "hidden" };
+  if (isHiddenName(name)) return { error: "hidden" };
   const key = nameKey(name);
   if (key.length < 2) return { error: "name" };
   const hits = [];
   for (const carrier of carriers || []) {
     const labels = [carrier.name, ...(listOf(carrier.aliases))];
     for (const label of labels) {
-      if (!label || isHiddenName(label) || /\bcitizens?\b/i.test(label)) continue;
+      if (!label || isHiddenName(label)) continue;
       if (namesClose(key, nameKey(label))) hits.push(carrier.name);
     }
   }

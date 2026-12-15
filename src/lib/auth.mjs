@@ -1,35 +1,30 @@
-import { headers } from "next/headers";
-import { getIdentity } from "../../cursor/identity.js";
-import { gateDecision } from "./gate.mjs";
+import { cookies } from "next/headers";
+import { SESSION_COOKIE, issueSession, readCookie, sessionSecret, viewerFromToken } from "./session.mjs";
+
+export { safeBack, writeAllowed } from "./same-origin.mjs";
+
+const PUBLIC_VIEWER = {
+  role: "public",
+  name: "",
+  email: "",
+  sub: "",
+  stage: "production",
+  simulated: false,
+};
+
+export async function viewerFromRequest(request) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  return viewerFromToken(token, await sessionSecret());
+}
 
 export async function currentViewer() {
-  const identity = await getIdentity(await headers());
-  const gate = gateDecision(identity);
-  return gate.ok ? gate.viewer : null;
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value || "";
+  if (!token) return PUBLIC_VIEWER;
+  return (await viewerFromToken(token, await sessionSecret())) || PUBLIC_VIEWER;
 }
 
-export function writeAllowed(request) {
-  const site = request.headers.get("sec-fetch-site");
-  if (site === "same-origin" || site === "none") return true;
-  if (site) return false;
-  const origin = request.headers.get("origin");
-  if (!origin || origin === "null") return false;
-  const host = request.headers.get("host") || "";
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-export function safeBack(request) {
-  const ref = request.headers.get("referer") || "";
-  const host = request.headers.get("host") || "";
-  try {
-    const url = new URL(ref);
-    if (url.host === host) return url.pathname + url.search;
-  } catch {
-    return "/";
-  }
-  return "/";
+export async function openSession(name) {
+  return issueSession(name, await sessionSecret());
 }

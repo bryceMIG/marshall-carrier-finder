@@ -2,7 +2,7 @@ import { clearEngineCache } from "./engine.mjs";
 import { sql } from "./db.mjs";
 import { cleanCarrierLines, draftRulesFromPages, findCloseCarrier, linesForGuide, pairWithCurrent, withOlderNote } from "./intake.mjs";
 import { pagesFromPdf } from "./pdf-text.mjs";
-import { looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
+import { isHiddenName, looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
 
 const MAX_PDF = 8 * 1024 * 1024;
 
@@ -157,7 +157,7 @@ export async function addGuide(viewer, input) {
     if (!Number.isInteger(carrierId)) return { error: "carrier" };
     const carriers = await sql("select id, name, excluded from carriers where id = $1", [carrierId]);
     carrier = carriers[0];
-    if (!carrier || carrier.excluded || isHiddenCarrier(carrier.name)) return { error: "carrier" };
+    if (!carrier || carrier.excluded) return { error: "carrier" };
   }
   const blob = pages.map((page) => page.text).join("\n");
   const lines = lineOverride?.length ? lineOverride : linesForGuide(`${subject}\n${blob}`);
@@ -265,7 +265,7 @@ async function createPendingCarrier(viewer, input) {
   const name = String(input.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
   const note = String(input.note || "").replace(/\s+/g, " ").trim().slice(0, 1000);
   const lines = cleanCarrierLines(input.lines);
-  if (/\bcitizens?\b/i.test(name) || /\bcitizens?\b/i.test(note)) return { error: "hidden" };
+  if (isHiddenName(name) || isHiddenName(note)) return { error: "hidden" };
   if (name.length < 2) return { error: "name" };
   if (!lines.length) return { error: "lines" };
   if (looksLikeCredential(name) || looksLikeCredential(note)) return { error: "secret" };
@@ -290,10 +290,6 @@ async function createPendingCarrier(viewer, input) {
     ["carrier", String(carrier.id), "add", "", JSON.stringify({ name, lines, note }), viewer.email, viewer.sub || ""],
   );
   return { ok: true, carrier, lines };
-}
-
-function isHiddenCarrier(name) {
-  return /\bcitizens?\b/i.test(String(name || ""));
 }
 
 export async function approveGuide(viewer, guideId) {
@@ -352,6 +348,23 @@ export async function approveGuide(viewer, guideId) {
   );
   clearEngineCache();
   return { ok: true, guideId: id };
+}
+
+export async function setCarrierActive(viewer, id, active) {
+  if (!viewer || viewer.role !== "admin") return { error: "admin" };
+  const carrierId = Number(id);
+  if (!Number.isInteger(carrierId)) return { error: "missing" };
+  const rows = await sql("select id, name, active, excluded from carriers where id = $1", [carrierId]);
+  const row = rows[0];
+  if (!row || row.excluded) return { error: "missing" };
+  const next = active === true || active === "true";
+  await sql("update carriers set active = $1 where id = $2", [next, carrierId]);
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    ["carrier", String(carrierId), next ? "show" : "hide", String(row.active), String(next), viewer.email, viewer.sub || ""],
+  );
+  clearEngineCache();
+  return { ok: true };
 }
 
 export async function exportTable(kind) {

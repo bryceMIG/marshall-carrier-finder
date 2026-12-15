@@ -1,5 +1,6 @@
 import { STRINGS } from "../../lib/copy.mjs";
 import { currentViewer } from "../../lib/auth.mjs";
+import AdminLogin from "../../components/AdminLogin.js";
 import { sql } from "../../lib/db.mjs";
 import { plainDate, safeHref } from "../../lib/format.mjs";
 
@@ -7,9 +8,8 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminPage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
-  if (viewer.role !== "admin") return <p className="note">{STRINGS.adminOnly}</p>;
   const sp = await searchParams;
+  if (viewer.role !== "admin") return <AdminLogin error={String(sp.error || "")} />;
   const tab = String(sp.tab || "flags");
   const q = String(sp.q || "").trim();
   return (

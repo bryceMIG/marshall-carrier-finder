@@ -13,18 +13,7 @@ export const metadata = {
 
 export default async function RootLayout({ children }) {
   const viewer = await currentViewer();
-  if (!viewer) {
-    return (
-      <html lang="en">
-        <body>
-          <main className="staff">
-            <h1>{STRINGS.staffTitle}</h1>
-            <p>{STRINGS.staffBody}</p>
-          </main>
-        </body>
-      </html>
-    );
-  }
+  const admin = viewer.role === "admin";
   return (
     <html lang="en">
       <body>
@@ -32,14 +21,17 @@ export default async function RootLayout({ children }) {
           <h1><a href="/">{APP_NAME}</a></h1>
           <p>{STRINGS.subtitle}</p>
           <nav>
-            <a href="/">{STRINGS.find}</a>
-            <a href="/ask">{STRINGS.ask}</a>
-            <a href="/carriers">{STRINGS.carriers}</a>
-            <a href="/grid">{STRINGS.grid}</a>
-            {viewer.role === "admin" ? <a href="/admin">{STRINGS.admin}</a> : null}
+            {admin ? <a href="/carriers">{STRINGS.carriers}</a> : null}
+            {admin ? <a href="/grid">{STRINGS.grid}</a> : null}
+            <a href="/admin">{STRINGS.admin}</a>
+            {admin ? (
+              <form action="/api/auth/sign-out" method="post">
+                <button className="nav-out" type="submit">{STRINGS.signOut}</button>
+              </form>
+            ) : null}
           </nav>
         </header>
-        {viewer.simulated ? <p className="banner">{STRINGS.testBanner}</p> : null}
+        {admin ? <p className="banner">{STRINGS.signedIn} {viewer.name}.</p> : null}
         <main>{children}</main>
         <footer>{STRINGS.footer}</footer>
       </body>

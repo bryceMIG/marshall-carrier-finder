@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
@@ -7,37 +7,84 @@ import { judgeAll } from "../src/lib/evaluate.mjs";
 import { findCloseCarrier, pairWithCurrent, withOlderNote } from "../src/lib/intake.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
-import { citationLine } from "../src/lib/format.mjs";
-import { gateDecision, isAllowedStaff, staffResponse } from "../src/lib/gate.mjs";
+import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
+import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
+import {
+  canonicalAdminName,
+  loginBucket,
+  nextLimit,
+  passwordMatches,
+} from "../src/lib/admin-login.mjs";
+import { forVisitor, scrubPublicText } from "../src/lib/public-view.mjs";
+import { clearSessionCookie, cookieSecure, issueSession, sessionCookie, viewerFromToken } from "../src/lib/session.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
 const FACTS = "this house has a 16 year old roof, 21 year old water heater and no prior coverage. who will take it?";
 
-test("staff gate rejects anyone outside the office", async () => {
-  assert.equal(isAllowedStaff("bryce@marshallig.com"), true);
-  assert.equal(isAllowedStaff("Bryce@Marshallig.com"), true);
-  assert.equal(isAllowedStaff("jay@marshallig.com"), true);
-  assert.equal(isAllowedStaff("sm@marshallig.com"), true);
-  assert.equal(isAllowedStaff("agent@marshallig.com"), false);
-  assert.equal(isAllowedStaff("a@gmail.com"), false);
-  assert.equal(isAllowedStaff("a@marshallig.com.evil.com"), false);
-  assert.equal(isAllowedStaff(""), false);
-  assert.equal(isAllowedStaff("marshallig.com"), false);
-  assert.equal(gateDecision({ verified: true, email: "a@gmail.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "agent@marshallig.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: false, email: "bryce@marshallig.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "", kind: "key" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "bryce@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "jay@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "sm@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person", simulated: true }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person" }).ok, false);
-  const response = staffResponse();
-  const body = await response.text();
-  assert.equal(response.status, 403);
-  assert.match(body, /Marshall staff only/);
-  assert.match(body, /Only Bryce, Jay, and Dan/);
+test("admin login uses a signed cookie and locks out wrong passwords", async () => {
+  assert.equal(canonicalAdminName(" bryce "), "Bryce");
+  assert.equal(canonicalAdminName("JAY"), "Jay");
+  assert.equal(canonicalAdminName("dan"), "Dan");
+  assert.equal(canonicalAdminName("sm"), "");
+  assert.equal(canonicalAdminName("agent@marshallig.com"), "");
+  const now = 1_000_000;
+  let row = null;
+  for (let i = 0; i < 4; i += 1) {
+    row = nextLimit(row, now);
+    assert.equal(row.locked, false);
+  }
+  row = nextLimit(row, now);
+  assert.equal(row.locked, true);
+  assert.equal(nextLimit({ fails: 0, lockUntil: now + 1000 }, now).locked, true);
+  const kept = loginBucket("abcdefghijklmnopqrst");
+  assert.equal(kept.minted, false);
+  assert.equal(kept.key, "abcdefghijklmnopqrst");
+  const minted = loginBucket("203.0.113.8");
+  assert.equal(minted.minted, true);
+  assert.notEqual(minted.key, "203.0.113.8");
+  assert.doesNotMatch(readFileSync("src/lib/admin-login.mjs", "utf8"), /x-forwarded-for/i);
+  assert.doesNotMatch(readFileSync("src/app/api/auth/admin/route.js", "utf8"), /x-forwarded-for/i);
+  const shown = forVisitor({
+    text: "From: Agency rule (Bryce). Quote: secret. https://mail.google.com/mail/u/?authuser=bryce@marshallig.com Message 1a135a1966fd0806.",
+    groups: { yes: [], maybe: [], no: [{ name: "AAA", email: "a@b.com", reasons: [{ sentence: "No.", from: "From: Agency rule (Bryce).", sourceKind: "agency_rule", sourceDate: "2026-10-13", url: "https://mail.google.com/x" }] }] },
+  });
+  assert.doesNotMatch(shown.text, /bryce@marshallig.com|https:|Quote:/i);
+  assert.match(shown.groups.no[0].reasons[0].from, /Office rule/);
+  assert.equal(shown.groups.no[0].email, "");
+  assert.equal(shown.groups.no[0].reasons[0].url, "");
+  assert.doesNotMatch(scrubPublicText("see bryce@marshallig.com"), /@/);
+  const previous = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_PASSWORD = "correct horse";
+  assert.equal(passwordMatches("correct horse"), true);
+  assert.equal(passwordMatches("wrong"), false);
+  assert.equal(passwordMatches(""), false);
+  if (previous === undefined) delete process.env.ADMIN_PASSWORD;
+  else process.env.ADMIN_PASSWORD = previous;
+
+  const secret = "test-secret-test-secret-test-secret";
+  const token = await issueSession("Bryce", secret);
+  const viewer = await viewerFromToken(token, secret);
+  assert.equal(viewer.role, "admin");
+  assert.equal(viewer.name, "Bryce");
+  assert.equal(await viewerFromToken(token, "other-secret-other-secret-other"), null);
+  assert.equal(await viewerFromToken(await issueSession("Pat", secret), secret), null);
+
+  const published = { headers: { get: (name) => (name === "host" ? "internal.provider" : "") } };
+  assert.equal(cookieSecure(published), true);
+  const local = { headers: { get: () => "127.0.0.1:3000" } };
+  assert.equal(cookieSecure(local), false);
+  const cookie = sessionCookie("abc.def", published);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  assert.match(cookie, /Secure/);
+  assert.doesNotMatch(sessionCookie("abc.def", local), /Secure/);
+  assert.match(clearSessionCookie(published), /Max-Age=0/);
+  const home = readFileSync("src/app/page.js", "utf8");
+  const ask = readFileSync("src/app/ask/page.js", "utf8");
+  assert.match(home, /method="get"/);
+  assert.match(ask, /method="get"/);
+  assert.doesNotMatch(home, /api\/auth\/google/);
+  assert.doesNotMatch(readFileSync("public/robots.txt", "utf8"), /Allow: \//);
 });
 
 test("multi-fact questions parse every fact", () => {
@@ -51,6 +98,22 @@ test("multi-fact questions parse every fact", () => {
   assert.ok(main.factKeys.includes("roof"));
   assert.ok(main.factKeys.includes("waterHeater"));
   assert.ok(main.factKeys.includes("prior"));
+
+  const overMetal = parseFacts("who takes over 40 year metal");
+  assert.equal(overMetal.input.roofAge, 41);
+  assert.equal(overMetal.input.roofType, "metal");
+  assert.equal(overMetal.input.line, "HO3");
+  const poly = parseFacts("who takes poly piping?");
+  assert.equal(poly.input.plumbing, "polybutylene");
+  assert.equal(parseFacts("who takes polybutylene?").input.plumbing, "polybutylene");
+  assert.equal(parseFacts("quest pipe").input.plumbing, "polybutylene");
+  assert.equal(parseFacts("standing seam roof over 40").input.roofType, "metal");
+
+  const hyphenRoof = parseFacts("16-year-old shingle roof in Broward, HO3");
+  assert.equal(hyphenRoof.input.roofAge, 16);
+  assert.equal(hyphenRoof.input.roofType, "shingle");
+  assert.equal(hyphenRoof.input.line, "HO3");
+  assert.equal(hyphenRoof.input.county, "Broward");
 
   const shingle = parseFacts("16 year old shingle roof and a diving board. who will take it in Broward?");
   assert.equal(shingle.input.roofAge, 16);
@@ -353,8 +416,7 @@ test("AAA email limits beat the older guide and keep the older date", () => {
   assert.match(cite, /August 18, 2026/);
   assert.match(cite, /Subject: AAA/);
   assert.match(cite, /1a015194d7a3ac5a/);
-  assert.doesNotMatch(cite, /citizens/i);
-  assert.match(cite, /wind pool/);
+  assert.match(cite, /Citizens wind pool/);
   const shutter = judgeAll(
     [{
       name: "AAA",
@@ -468,11 +530,74 @@ test("agents get no upload and only admins can add a guide", () => {
   );
   assert.equal(held.no.length, 0);
   const known = [{ name: "Tower Hill", aliases: [] }, { name: "AAA", aliases: ["Aaa"] }];
-  assert.equal(findCloseCarrier("Citizens", known).error, "hidden");
-  assert.equal(findCloseCarrier("Citizens Property Insurance", known).error, "hidden");
+  assert.equal(findCloseCarrier("Citizens", known), null);
+  assert.equal(findCloseCarrier("Citizens Property Insurance", known), null);
   assert.equal(findCloseCarrier("Tower Hill Insurance", known).match, "Tower Hill");
   assert.equal(findCloseCarrier("Towerhill", known).error, "dup");
   assert.equal(findCloseCarrier("Harbor Test Mutual", known), null);
+});
+
+test("write requests keep the allow-list and refuse an address fallback", () => {
+  const headers = (map) => ({ get: (name) => map[name.toLowerCase()] ?? null });
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "same-origin" }) }), true);
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "none" }) }), true);
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "cross-site" }) }), false);
+  assert.equal(
+    writeAllowed({
+      headers: headers({
+        origin: "https://carrier-finder.apps.grok.bot",
+        host: "carrier-finder.apps.grok.bot",
+      }),
+    }),
+    false,
+  );
+  const back = safeBack({
+    headers: headers({
+      origin: "https://carrier-finder.apps.grok.bot",
+      referer: "https://carrier-finder.apps.grok.bot/admin?x=1",
+      host: "internal.provider",
+    }),
+  });
+  assert.equal(back, "/admin?x=1");
+  assert.equal(
+    safeBack({
+      headers: headers({
+        referer: "https://carrier-finder.apps.grok.bot/admin",
+        host: "carrier-finder.apps.grok.bot",
+      }),
+    }),
+    "/",
+  );
+});
+
+test("carrier guide text is scannable and holds no client secrets", () => {
+  assert.equal(existsSync("data/library.db"), false);
+  const files = readdirSync("data/library").sort();
+  assert.ok(files.includes("guides.json"));
+  assert.ok(files.some((name) => /^pages-\d+\.jsonl$/.test(name)));
+  let pages = 0;
+  for (const name of files) {
+    const path = join("data/library", name);
+    const size = statSync(path).size;
+    assert.ok(size < 450000, `${name} is ${size} bytes`);
+    const text = readFileSync(path, "utf8");
+    assert.equal(text.includes("\u0000"), false);
+    assert.equal(text.startsWith("SQLite format 3"), false);
+    assert.equal(looksLikeCredential(text), false);
+    assert.equal(/\b\d{3}-\d{2}-\d{4}\b/.test(text), false);
+    if (name.endsWith(".jsonl")) {
+      for (const line of text.split("\n")) {
+        if (!line) continue;
+        const row = JSON.parse(line);
+        assert.equal(typeof row.text, "string");
+        pages += 1;
+      }
+    }
+  }
+  const guides = JSON.parse(readFileSync("data/library/guides.json", "utf8"));
+  assert.ok(guides.length >= 300);
+  assert.equal(pages, 5125);
+  assert.ok(guides.some((guide) => guide.carrier === "Travelers"));
 });
 
 function walk(dir, visit) {

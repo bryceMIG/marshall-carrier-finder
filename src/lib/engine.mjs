@@ -40,6 +40,7 @@ async function loadBundle() {
       lines: asList(row.lines),
       territory: asObj(row.territory),
       notes: scrubText(row.notes || ""),
+      active: true,
       rules: [],
       guides: [],
       conflict: false,
@@ -110,8 +111,9 @@ export async function evaluateRisk(flat, scope = "full") {
   return judgeAll(all, flat, scope);
 }
 
-export async function runFind(merged) {
-  const all = await loadBundle();
+export async function runFind(merged, options = {}) {
+  let all = await loadBundle();
+  if (options.liveOnly) all = liveCopy(all);
   const flat = {
     ...merged.input,
     factKeys: merged.factKeys,
@@ -171,8 +173,17 @@ function directCarrierTopic(all, topic) {
   };
 }
 
-export async function answerQuestion(question) {
-  const all = await loadBundle();
+function liveCopy(all) {
+  return all.map((carrier) => ({
+    ...carrier,
+    rules: (carrier.rules || []).filter((rule) => rule.status === "live"),
+  }));
+}
+
+export async function answerQuestion(question, options = {}) {
+  const liveOnly = options.liveOnly === true;
+  let all = await loadBundle();
+  if (liveOnly) all = liveCopy(all);
   const names = all.map((c) => ({ name: c.name, aliases: c.aliases }));
   const parsed = parseFacts(question, names);
   parsed.scope = "stated";
@@ -184,7 +195,7 @@ export async function answerQuestion(question) {
     }
   }
   if (parsed.input.roofProduct && parsed.factKeys.every((key) => key === "roofProduct")) {
-    const solar = await answerSolarRoof();
+    const solar = await answerSolarRoof(liveOnly);
     return solar ? { ...solar, parsed } : fallback();
   }
   if (parsed.intent === "min_cov") return directMin(all, parsed);
@@ -196,7 +207,7 @@ export async function answerQuestion(question) {
     if (!text.trim()) return fallback();
     return { text, groups, banner, fallback: false, parsed };
   }
-  const hits = await retrieve(question);
+  const hits = await retrieve(question, liveOnly);
   if (!hits.length) return fallback();
   return { text: renderHits(hits), groups: emptyGroups(), banner: [], fallback: false, parsed, hits };
 }
@@ -281,7 +292,7 @@ function renderHits(hits) {
   return lines.join("\n");
 }
 
-async function retrieve(question) {
+async function retrieve(question, liveOnly = false) {
   const terms = significantTerms(question);
   if (terms.length < 2) return [];
   let rows = [];
@@ -316,14 +327,14 @@ async function retrieve(question) {
     if (isHiddenName(row.name)) continue;
     for (const line of String(row.text || "").split(/\n+/)) {
       const low = line.toLowerCase();
-      if (terms.every((t) => low.includes(t)) && !/\bcitizens\b/i.test(line)) {
+      if (terms.every((t) => low.includes(t))) {
         hits.push({
           carrier: row.name,
-          quote: scrubText(line).slice(0, 280),
+          quote: liveOnly ? "" : scrubText(line).slice(0, 280),
           title: row.plain_title,
           date: row.version_date,
           page: row.page,
-          url: row.drive_link,
+          url: liveOnly ? "" : row.drive_link,
         });
         break;
       }
@@ -332,7 +343,7 @@ async function retrieve(question) {
   return hits;
 }
 
-async function answerSolarRoof() {
+async function answerSolarRoof(liveOnly = false) {
   const rows = await sql(
     `select p.page, p.text, p.needs_check, g.plain_title, g.version_date, g.drive_link, c.name
      from guide_pages p
@@ -345,6 +356,7 @@ async function answerSolarRoof() {
   const byCarrier = new Map();
   for (const row of rows) {
     if (isHiddenName(row.name)) continue;
+    if (liveOnly && row.needs_check) continue;
     const hits = solarRoofHits(row.text).map((hit) => ({
       ...hit,
       carrier: row.name,
@@ -443,13 +455,81 @@ function emptyGroups() {
   return { yes: [], maybe: [], no: [] };
 }
 
-export async function listCarriers() {
-  return loadBundle();
+export async function listCarriers({ includeInactive = false } = {}) {
+  const active = await loadBundle();
+  if (!includeInactive) return active;
+  const rows = await sql(
+    `select c.id, c.name, c.type,
+      (select count(*)::int from guides g where g.carrier_id = c.id) as guides,
+      (select count(*)::int from rules r where r.carrier_id = c.id and r.status = 'live') as rules
+     from carriers c
+     where c.excluded = false and c.active = false
+     order by c.name`,
+  );
+  const hidden = rows.filter((row) => !isHiddenName(row.name)).map((row) => ({
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    active: false,
+    guides: Array.from({ length: Number(row.guides) || 0 }),
+    rules: Array.from({ length: Number(row.rules) || 0 }, () => ({ status: "live" })),
+  }));
+  return [...active, ...hidden].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getCarrier(id) {
+export async function getCarrier(id, options = {}) {
   const all = await loadBundle();
-  return all.find((c) => String(c.id) === String(id)) || null;
+  const hit = all.find((c) => String(c.id) === String(id));
+  if (hit) return hit;
+  if (!options.includeInactive) return null;
+  const rows = await sql(
+    "select id, name, aliases, type, portal_url, wholesaler_name, submission_email, lines, territory, notes, active, excluded from carriers where id = $1",
+    [id],
+  );
+  const row = rows[0];
+  if (!row || row.excluded || isHiddenName(row.name)) return null;
+  const ruleRows = await sql("select * from rules where carrier_id = $1", [row.id]);
+  const guideRows = await sql(
+    "select id, carrier_id, lines, plain_title, title, version_date, drive_link, confidence, parse_status, n_needs_check, n_pages, source_kind from guides where carrier_id = $1",
+    [row.id],
+  );
+  return {
+    id: row.id,
+    name: row.name,
+    aliases: asList(row.aliases),
+    type: row.type,
+    portalUrl: row.portal_url || "",
+    wholesaler: row.wholesaler_name || "",
+    submissionEmail: row.submission_email || "",
+    lines: asList(row.lines),
+    territory: asObj(row.territory),
+    notes: scrubText(row.notes || ""),
+    active: row.active !== false,
+    rules: ruleRows.filter((rule) => !isHiddenName(rule.text)).map((rule) => ({
+      ...rule,
+      conditions: asObj(rule.conditions),
+      ruleType: rule.rule_type,
+      sourceUrl: rule.source_url || "",
+      sourceDate: rule.source_date || "",
+      sourceLabel: rule.source_label || "",
+      sourceKind: rule.source_kind,
+    })),
+    guides: guideRows.map((guide) => ({
+      id: guide.id,
+      lines: asList(guide.lines),
+      plainTitle: guide.plain_title || guide.title,
+      title: guide.title,
+      date: guide.version_date,
+      url: guide.drive_link || "",
+      confidence: guide.confidence,
+      parseStatus: guide.parse_status,
+      needsCheck: guide.n_needs_check,
+      pages: guide.n_pages,
+      sourceKind: guide.source_kind,
+    })),
+    conflict: false,
+    conflictSummary: "",
+  };
 }
 
 export async function gridModel() {
@@ -492,6 +572,13 @@ export async function logQuestion(viewer, question, answer) {
     [q, a, viewer.email, viewer.sub],
   );
   clearEngineCache();
+  return rows[0]?.id || null;
+}
+
+export async function ownLogId(viewer, id) {
+  const n = Number(id);
+  if (!viewer || !Number.isInteger(n) || n <= 0) return null;
+  const rows = await sql("select id from question_log where id = $1 and agent_email = $2", [n, viewer.email]);
   return rows[0]?.id || null;
 }
 

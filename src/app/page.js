@@ -8,27 +8,29 @@ import {
   STRINGS,
 } from "../lib/copy.mjs";
 import { currentViewer } from "../lib/auth.mjs";
+import { hasBox, isRoofProduct } from "../lib/ask-log.mjs";
 import { parseFacts, mergeForm } from "../lib/facts.mjs";
-import { answerQuestion, carrierNames, logQuestion, runFind } from "../lib/engine.mjs";
+import { answerQuestion, carrierNames, runFind } from "../lib/engine.mjs";
+import { forVisitor } from "../lib/public-view.mjs";
 import Results from "../components/Results.js";
 
 export const dynamic = "force-dynamic";
 
 export default async function FindPage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  const admin = viewer.role === "admin";
   const sp = await searchParams;
-  const facts = one(sp.facts);
-  const question = one(sp.q).trim();
-  const line = one(sp.line);
-  const boxFacts = hasBox(sp);
+  const fields = fieldsFrom(sp);
+  const facts = fields.facts;
+  const question = fields.q.trim();
+  const line = fields.line;
+  const boxFacts = hasBox(fields);
   let groups = null;
   let banner = [];
   let plain = "";
-  let logId = null;
   if (question && (!boxFacts || isRoofProduct(question))) {
-    const answer = await answerQuestion(question);
-    logId = await logQuestion(viewer, question, answer.text);
+    const raw = await answerQuestion(question, { liveOnly: !admin });
+    const answer = admin ? raw : forVisitor(raw);
     banner = [...(answer.banner || [])];
     if (boxFacts) banner.push(STRINGS.questionWins);
     if (answer.fallback || answer.direct || !(answer.groups.yes.length + answer.groups.maybe.length + answer.groups.no.length)) {
@@ -45,7 +47,8 @@ export default async function FindPage({ searchParams }) {
       merged.asked.line = true;
       banner.push(STRINGS.usedHome);
     }
-    const result = await runFind(merged);
+    const result = await runFind(merged, { liveOnly: !admin });
+    if (!admin) result.groups = forVisitor({ groups: result.groups }).groups;
     groups = result.groups;
     banner = [...banner, ...(result.banner || [])];
   }
@@ -55,7 +58,7 @@ export default async function FindPage({ searchParams }) {
         <h2 id="ask-heading">{STRINGS.quickAsk}</h2>
         <label>
           <span className="help">{STRINGS.quickHelp}</span>
-          <textarea name="q" defaultValue={question} placeholder="who takes a tesla roof" aria-labelledby="ask-heading" />
+          <textarea className="ask-box" name="q" defaultValue={question} placeholder="who takes a tesla roof" aria-labelledby="ask-heading" />
         </label>
         <button type="submit">{STRINGS.findButton}</button>
         <details className="more" open={boxFacts ? true : undefined}>
@@ -155,25 +158,16 @@ export default async function FindPage({ searchParams }) {
       </form>
       {!groups && !plain ? <p className="note">{STRINGS.emptyFind}</p> : null}
       {plain ? <p className="card">{plain}</p> : null}
-      {groups ? <Results groups={groups} banner={banner} /> : null}
-      {logId ? (
-        <form action="/api/helpful" method="post" className="row">
-          <input type="hidden" name="id" value={logId} />
-          <button type="submit" name="helpful" value="yes">{STRINGS.helped}</button>
-          <button type="submit" name="helpful" value="no">{STRINGS.notHelped}</button>
-        </form>
-      ) : null}
+      {groups ? <Results groups={groups} banner={banner} canFlag={viewer.role === "admin"} /> : null}
     </>
   );
 }
 
-function isRoofProduct(text) {
-  return /\btesla\b|\btelsa\b|\bsolar roofs?\b|\bsolar shingles?\b|\bsolar tiles?\b/i.test(text);
-}
-
-function hasBox(sp) {
-  const keys = ["line", "county", "yearBuilt", "roofType", "roofAge", "coverageA", "occupancy", "construction", "claims", "coastFeet", "pool", "trampoline", "dog", "facts"];
-  return keys.some((key) => one(sp[key]).trim());
+function fieldsFrom(sp) {
+  const keys = ["q", "facts", "line", "county", "yearBuilt", "roofType", "roofAge", "coverageA", "occupancy", "construction", "claims", "coastFeet", "pool", "trampoline", "dog"];
+  const fields = {};
+  for (const key of keys) fields[key] = one(sp[key]);
+  return fields;
 }
 
 function YesNo({ name, label, value }) {

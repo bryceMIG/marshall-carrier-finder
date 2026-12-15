@@ -1,5 +1,6 @@
 import { LINE_CHOICES, MORE_LINES, STRINGS } from "../../../lib/copy.mjs";
 import { currentViewer } from "../../../lib/auth.mjs";
+import AdminLogin from "../../../components/AdminLogin.js";
 import { sql } from "../../../lib/db.mjs";
 import { pairWithCurrent } from "../../../lib/intake.mjs";
 import { asObj, plainDate, scrubText } from "../../../lib/format.mjs";
@@ -24,9 +25,8 @@ const ERRORS = {
 
 export default async function AddGuidePage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
-  if (viewer.role !== "admin") return <p className="note">{STRINGS.adminOnly}</p>;
   const sp = await searchParams;
+  if (viewer.role !== "admin") return <AdminLogin error="" />;
   const guideId = Number(sp.guide || 0);
   const carriers = await sql(
     "select id, name, active from carriers where excluded = false order by name",

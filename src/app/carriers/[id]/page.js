@@ -8,15 +8,21 @@ export const dynamic = "force-dynamic";
 
 export default async function CarrierPage({ params }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  if (viewer.role !== "admin") notFound();
   const { id } = await params;
-  const carrier = await getCarrier(id);
+  const carrier = await getCarrier(id, { includeInactive: true });
   if (!carrier) notFound();
   const live = carrier.rules.filter((r) => r.status === "live");
   const draft = carrier.rules.filter((r) => r.status !== "live" && r.sourceKind !== "logins_sheet");
   return (
     <>
       <h2>{carrier.name}</h2>
+      {carrier.active === false ? <p className="note">{STRINGS.hiddenCarrier}</p> : null}
+      <form action="/api/admin/carrier" method="post">
+        <input type="hidden" name="id" value={carrier.id} />
+        <input type="hidden" name="active" value={carrier.active === false ? "true" : "false"} />
+        <button type="submit">{carrier.active === false ? STRINGS.showCarrier : STRINGS.hideCarrier}</button>
+      </form>
       <p>{carrier.notes}</p>
       {carrier.portalUrl && safeHref(carrier.portalUrl) ? (
         <p><a href={safeHref(carrier.portalUrl)}>Open the company site</a></p>

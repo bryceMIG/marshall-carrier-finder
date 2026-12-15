@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { STRINGS } from "../../lib/copy.mjs";
 import { currentViewer } from "../../lib/auth.mjs";
 import { listCarriers } from "../../lib/engine.mjs";
@@ -6,10 +7,10 @@ export const dynamic = "force-dynamic";
 
 export default async function CarriersPage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
+  if (viewer.role !== "admin") notFound();
   const sp = await searchParams;
   const q = String(Array.isArray(sp.q) ? sp.q[0] : sp.q || "").trim().toLowerCase();
-  const all = await listCarriers();
+  const all = await listCarriers({ includeInactive: true });
   const shown = all.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.type || "").toLowerCase().includes(q));
   return (
     <>
@@ -27,7 +28,7 @@ export default async function CarriersPage({ searchParams }) {
           <article className="card" key={carrier.id}>
             <h3><a href={`/carriers/${carrier.id}`}>{carrier.name}</a></h3>
             <p>{typeWords(carrier.type)}</p>
-            <p>{carrier.guides.length} guides. {carrier.rules.filter((r) => r.status === "live").length} checked rules.</p>
+            <p>{carrier.active === false ? STRINGS.hiddenCarrier : `${carrier.guides.length} guides. ${carrier.rules.filter((r) => r.status === "live").length} checked rules.`}</p>
           </article>
         ))}
       </div>

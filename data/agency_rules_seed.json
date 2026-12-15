@@ -504,30 +504,6 @@
       "note": "Spec does not say whether this is BOP or commercial property; applies to SageSure commercial generally."
     },
     {
-      "id": "AR-7-citizens-never",
-      "carrier": "Citizens",
-      "line_of_business": "*",
-      "rule_type": "appetite_no",
-      "text": "The agency does not write Citizens. Never suggest it.",
-      "structured_conditions": {
-        "global_exclude": true
-      },
-      "source": "Agency rule (Bryce)",
-      "source_ref": {
-        "type": "Agency rule (Bryce)",
-        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
-        "gmail_message_id": "1a276a4c4c409381",
-        "mailbox": "bryce@marshallig.com",
-        "sent": "2026-12-14 5:20 PM ET"
-      },
-      "confidence": "HIGH",
-      "status": "live",
-      "last_verified": "2026-12-14",
-      "verified_by": "bryce@marshallig.com",
-      "rule_group": "AR-7",
-      "hard": true
-    },
-    {
       "id": "DRAFT-trident-rce-300k",
       "carrier": "Trident",
       "line": "HO3",

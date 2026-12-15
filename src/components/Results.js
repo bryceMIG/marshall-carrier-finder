@@ -29,29 +29,29 @@ export function summaryText(groups, banner = []) {
   return lines.filter(Boolean).join("\n");
 }
 
-export default function Results({ groups, banner = [] }) {
+export default function Results({ groups, banner = [], canFlag = false }) {
   return (
     <section className="results" id="results">
       <h2>{STRINGS.step3}</h2>
       {banner.map((line) => (
         <p className="note" key={line}>{line}</p>
       ))}
-      <Bucket title={STRINGS.yes} tone="yes" mark="✓" cards={groups.yes} />
-      <Bucket title={STRINGS.maybe} tone="maybe" mark="!" cards={groups.maybe} />
-      <Bucket title={STRINGS.no} tone="no" mark="✕" cards={groups.no} />
+      <Bucket title={STRINGS.yes} tone="yes" mark="✓" cards={groups.yes} canFlag={canFlag} />
+      <Bucket title={STRINGS.maybe} tone="maybe" mark="!" cards={groups.maybe} canFlag={canFlag} />
+      <Bucket title={STRINGS.no} tone="no" mark="✕" cards={groups.no} canFlag={canFlag} />
       <CopyButton text={summaryText(groups, banner)} />
     </section>
   );
 }
 
-function Bucket({ title, tone, mark, cards }) {
+function Bucket({ title, tone, mark, cards, canFlag }) {
   const view = splitCards(cards);
   return (
     <section className={`bucket ${tone}`}>
       <h3><span className="mark" aria-hidden="true">{mark}</span> {title}</h3>
       {!cards.length ? <p>None.</p> : null}
       {view.singles.map((card) => (
-        <Card key={card.id || card.name} card={card} />
+        <Card key={card.id || card.name} card={card} canFlag={canFlag} />
       ))}
       {view.grouped.map((group) => (
         <article key={group.sentence} className="card">
@@ -93,7 +93,7 @@ function splitCards(cards) {
   return { silent, sheet, singles, grouped };
 }
 
-function Card({ card }) {
+function Card({ card, canFlag }) {
   return (
     <article className="card">
       <h4>{card.name}</h4>
@@ -105,15 +105,17 @@ function Card({ card }) {
       {card.verify ? <p>{STRINGS.conflictNote}</p> : null}
       {card.docs?.length ? <p>Send these papers: {card.docs.join(", ")}.</p> : null}
       {card.email ? <p>Send the file to {card.email}.</p> : null}
-      <form action="/api/flag" method="post" className="flag">
-        <input type="hidden" name="targetType" value="rule" />
-        <input type="hidden" name="targetId" value={card.reasons.find((r) => r.ruleId)?.ruleId || String(card.id || card.name)} />
-        <label>
-          What looks wrong?
-          <input name="note" required maxLength={500} />
-        </label>
-        <button type="submit">{STRINGS.flag}</button>
-      </form>
+      {canFlag ? (
+        <form action="/api/flag" method="post" className="flag">
+          <input type="hidden" name="targetType" value="rule" />
+          <input type="hidden" name="targetId" value={card.reasons.find((r) => r.ruleId)?.ruleId || String(card.id || card.name)} />
+          <label>
+            What looks wrong?
+            <input name="note" required maxLength={500} />
+          </label>
+          <button type="submit">{STRINGS.flag}</button>
+        </form>
+      ) : null}
     </article>
   );
 }

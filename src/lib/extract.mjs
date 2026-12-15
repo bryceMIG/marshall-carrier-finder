@@ -25,21 +25,22 @@ export function extractPageRules(ctx) {
       return;
     }
     const prev = lines.slice(Math.max(0, index - 6), index).join(" ");
-    const bits = readLine(line, section, prev);
+    const next = lines[index + 1] || "";
+    const bits = readLine(line, section, prev, next);
     for (const bit of bits) found.push(bit);
   });
   return found.flatMap((bit, i) => materialize(bit, ctx, i));
 }
 
-function readLine(line, section, prev) {
+function readLine(line, section, prev, next = "") {
   const out = [];
-  const roof = readRoof(line);
+  const roof = readRoof(line, prev);
   if (roof) out.push(roof);
   const wiring = readWiring(line, section);
   if (wiring) out.push(wiring);
   const occ = readOccupancy(line, section);
   if (occ) out.push(occ);
-  const wh = readWaterHeater(line, section);
+  const wh = readWaterHeater(line, section, prev);
   if (wh) out.push(wh);
   const prior = readPrior(line, section);
   if (prior) out.push(prior);
@@ -47,12 +48,14 @@ function readLine(line, section, prev) {
   if (cov) out.push(cov);
   const panel = readPanel(line, section);
   if (panel) out.push(panel);
-  const plumb = readPlumbing(line, section);
+  const continued = /may only be written|acceptable with|written with$/i.test(line) ? `${line} ${next}` : line;
+  const plumb = readPlumbing(continued);
   if (plumb) out.push(plumb);
   return out;
 }
 
-function readRoof(line) {
+function readRoof(line, prev = "") {
+  if (/photovoltaic|solar panel/i.test(`${prev} ${line}`)) return null;
   if (!/roof|shingle|tile|metal|architectural/i.test(line)) return null;
   if (/roof deck|roof credit|roof type original|loss settlement/i.test(line)) return null;
   if (/remaining life|useful life|life expectancy/i.test(line)) return null;
@@ -171,32 +174,56 @@ function readOccupancy(line, section) {
   return null;
 }
 
-function readWaterHeater(line, section) {
-  if (!/water heater/i.test(line)) return null;
-  const over = line.match(/(?:over|older than|more than)\s*(\d{1,2})\s*(?:years|yrs)/i);
-  const less = line.match(/less than\s*(\d{1,2})\s*(?:years|yrs)/i);
-  if (!over && !less) return null;
-  const conditional = /\bunless\b/i.test(line);
-  if (less) {
-    const max = Number(less[1]) - 1;
+function readWaterHeater(line, section, prev = "") {
+  const own = /water heater/i.test(line);
+  const follow = !own && /water heater/i.test(prev) && /\d{1,2}\s*(?:years|yrs)/i.test(line);
+  const text = own ? line : follow ? `${prev} ${line}` : "";
+  if (!text) return null;
+  if (/discount|decoder|leak detection|shut[- ]?off|sensor/i.test(text) && !/\d|year|yr/i.test(text)) return null;
+  const limit = waterLimit(text);
+  if (!limit) return null;
+  const splitPlace = (text.match(/\d{1,2}/g) || []).length > 1 && /\b(attic|garage|living|exterior|outside)\b/i.test(text);
+  const onePlace = /\b(if located|unless|in the attic|in attics|in the garage|in a garage|living area|living space|non-?living|second floor)\b/i.test(text);
+  const located = splitPlace || onePlace;
+  const refer = /refer|submit|approval|underwriter|may result/i.test(text) && !/\bineligible\b|\bnot eligible\b|\bunacceptable\b/i.test(text);
+  const hardMax = !located && !refer;
+  const clean = !/\bunless\b/i.test(text) && text.length < 420 && (hardMax || refer || located);
+  if (!hardMax) {
     return {
       kind: "water",
-      conditions: { max_water_heater_age: max },
-      hard: true,
-      clean: !conditional && line.length < 240,
-      quote: line.slice(0, 400),
+      conditions: { water_heater_refer_over: limit.over },
+      hard: false,
+      clean,
+      quote: text.slice(0, 400),
       lines: "home",
     };
   }
-  const n = Number(over[1]);
-  const decision = decide(line, section);
-  if (decision === "refer" || /submit|unbound|refer/i.test(line)) {
-    return { kind: "water", conditions: { water_heater_refer_over: n }, hard: false, clean: !conditional, quote: line.slice(0, 400), lines: "home" };
-  }
-  if (decision === "no" || section === "ineligible") {
-    return { kind: "water", conditions: { max_water_heater_age: n }, hard: true, clean: !conditional && line.length < 220, quote: line.slice(0, 400), lines: "home" };
-  }
-  return { kind: "water", conditions: { water_heater_refer_over: n }, hard: false, clean: false, quote: line.slice(0, 400), lines: "home" };
+  return {
+    kind: "water",
+    conditions: { max_water_heater_age: limit.max },
+    hard: true,
+    clean,
+    quote: text.slice(0, 400),
+    lines: "home",
+  };
+}
+
+function waterLimit(line) {
+  const text = String(line)
+    .replace(/\b(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*\((\d{1,2})\)/gi, "$2")
+    .replace(/\((\d{1,2})\)/g, "$1");
+  const less = text.match(/less than\s*(\d{1,2})\s*(?:years|yrs)/i);
+  if (less) return { max: Number(less[1]) - 1, over: Number(less[1]) - 1 };
+  const andOlder = text.match(/(\d{1,2})\s*\+\s*(?:years|yrs)/i)
+    || text.match(/(\d{1,2})\s*(?:years|yrs)(?:\s*old|\s*of age)?\s*(?:and|&)\s*(?:older|greater)/i);
+  if (andOlder) return { max: Number(andOlder[1]) - 1, over: Number(andOlder[1]) - 1 };
+  const cap = text.match(/(?:no more than|not more than|up to|within(?: the past)?)\s*(\d{1,2})\s*(?:years|yrs)/i)
+    || text.match(/(\d{1,2})\s*(?:years|yrs)\s*(?:old\s*)?(?:or|&)\s*newer/i)
+    || text.match(/(?:must be|replaced within(?: the past)?)\s*(\d{1,2})\s*(?:years|yrs)/i);
+  if (cap) return { max: Number(cap[1]), over: Number(cap[1]) };
+  const over = text.match(/(?:over|older than|more than)\s*(\d{1,2})\s*(?:years|yrs)/i);
+  if (over) return { max: Number(over[1]), over: Number(over[1]) };
+  return null;
 }
 
 function readPrior(line, section) {
@@ -248,14 +275,28 @@ function readPanel(line, section) {
   return { kind: "panel", conditions: { panel_excluded: panels }, hard: true, clean: line.length < 240, quote: line.slice(0, 400), lines: "home" };
 }
 
-function readPlumbing(line, section) {
-  if (!/polybutylene|galvanized/i.test(line)) return null;
-  const decision = decide(line, section);
-  if (decision !== "no" && section !== "ineligible" && !/not eligible|ineligible|unacceptable|not acceptable/i.test(line)) return null;
+function readPlumbing(line) {
+  const types = plumbingTypes(line);
+  if (!types.length) return null;
+  const withLimit = /only acceptable|acceptable with the|may only be written|written with the water damage|without the water damage exclusion/i.test(line);
+  const no = !withLimit && /makes the policy ineligible|are ineligible|is ineligible|not eligible|unacceptable|not acceptable|prohibited/i.test(line);
+  if (!no && !withLimit) return null;
+  return {
+    kind: "plumb",
+    conditions: no && !withLimit ? { plumbing_excluded: types } : { plumbing_allowed: types },
+    hard: no,
+    clean: line.length < 420,
+    quote: line.slice(0, 400),
+    lines: "home",
+  };
+}
+
+function plumbingTypes(line) {
   const types = [];
-  if (/polybutylene/i.test(line)) types.push("polybutylene");
+  if (/polybutylene|poly[\s-]?but|quest\s*pipes?|\bpb\s*pipes?/i.test(line)) types.push("polybutylene");
   if (/galvanized/i.test(line)) types.push("galvanized");
-  return { kind: "plumb", conditions: { plumbing_excluded: types }, hard: true, clean: line.length < 240, quote: line.slice(0, 400), lines: "home" };
+  if (/cast[\s-]?iron/i.test(line)) types.push("cast_iron");
+  return types;
 }
 
 function decide(line, section) {
@@ -276,7 +317,8 @@ function decide(line, section) {
 function materialize(bit, ctx, index) {
   const targets = targetLines(ctx, bit.lines);
   if (!targets.length) return [];
-  const forceDraft = ctx.needsCheck || ctx.isLatest === false || ctx.sourceKind === "carrier_email" || !bit.clean;
+  const emailDraft = ctx.sourceKind === "carrier_email" && bit.kind !== "water";
+  const forceDraft = ctx.needsCheck || ctx.isLatest === false || emailDraft || !bit.clean;
   const text = sentenceFor(bit);
   return targets.map((line) => ({
     line,
@@ -334,12 +376,21 @@ function sentenceFor(bit) {
   if (c.min_coverage_a?.tri) return `They need Coverage A of at least $${Number(c.min_coverage_a.tri).toLocaleString("en-US")} in Miami-Dade, Broward, and Palm Beach.`;
   if (c.min_coverage_a?.default) return `They need Coverage A of at least $${Number(c.min_coverage_a.default).toLocaleString("en-US")}.`;
   if (c.panel_excluded) return "They will not take this electrical panel.";
-  if (c.plumbing_excluded) return `They will not take ${c.plumbing_excluded.join(" or ")} pipes.`;
+  if (c.plumbing_allowed) {
+    const names = c.plumbing_allowed.map(pipeWord).join(" or ");
+    if (/water damage/i.test(bit.quote || "")) return `They will take ${names} if water damage is left off.`;
+    return `They will take ${names}.`;
+  }
+  if (c.plumbing_excluded) return `They will not take ${c.plumbing_excluded.map(pipeWord).join(" or ")}.`;
   return "See the guide.";
 }
 
 function label(k) {
   return { shingle: "Shingle", architectural: "Architectural shingle", "3tab": "3-tab shingle", tile: "Tile", metal: "Metal", flat: "Flat", wood: "Wood", slate: "Slate" }[k] || k;
+}
+
+function pipeWord(k) {
+  return { polybutylene: "polybutylene pipes", galvanized: "galvanized pipes", cast_iron: "cast iron pipes" }[k] || `${k} pipes`;
 }
 
 function wireWord(k) {
