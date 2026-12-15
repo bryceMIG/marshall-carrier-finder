@@ -35,6 +35,11 @@ export const STRINGS = {
   staffTitle: "Marshall staff only",
   staffBody:
     "Only Bryce, Jay, and Dan may open this. Sign in with your work email.",
+  staffSignIn: "Sign in",
+  staffAs: "You are signed in as",
+  staffDenied: "This email cannot open the app.",
+  staffNoEmail: "This account has no email address.",
+  staffSwitch: "Use a different email",
   sureGuide: "Sure: from the carrier's guide",
   sureOffice: "Sure: from an office rule",
   sureEmail: "Sure: from the company's email",

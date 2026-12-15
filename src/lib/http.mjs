@@ -6,7 +6,7 @@ import { STRINGS } from "./copy.mjs";
 export async function guardWrite(request) {
   const identity = await getIdentity(request);
   const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse() };
+  if (!gate.ok) return { response: staffResponse(gate, request) };
   if (!writeAllowed(request)) {
     return { response: new Response("Bad request", { status: 400, headers: { "cache-control": "private, no-store" } }) };
   }
@@ -16,7 +16,7 @@ export async function guardWrite(request) {
 export async function guardRead(request) {
   const identity = await getIdentity(request);
   const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse() };
+  if (!gate.ok) return { response: staffResponse(gate, request) };
   return { viewer: gate.viewer };
 }
 

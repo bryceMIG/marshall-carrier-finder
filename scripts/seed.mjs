@@ -359,8 +359,6 @@ async function main() {
     return;
   }
   console.log("seed: loading sources");
-  // Carrier guide text is UTF-8 JSON, split so a scanner can read each file.
-  // It is appetite text from carrier guides, not client records or passwords.
   const { guides, pages } = loadLibrary();
   const inventory = new Map();
   for (const row of csvObjects("data/guides_inventory.csv")) inventory.set(row.file_id, row);

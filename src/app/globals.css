@@ -84,7 +84,7 @@ input, select, textarea {
 
 textarea { min-height: 7rem; }
 
-button, .big {
+button, .big, a.big {
   min-height: 56px;
   background: var(--navy);
   color: white;
@@ -94,6 +94,8 @@ button, .big {
   font-weight: 700;
   cursor: pointer;
 }
+
+a.big { display: inline-block; text-decoration: none; text-align: center; }
 
 .choices { display: grid; gap: 0.6rem; }
 

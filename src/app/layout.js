@@ -1,6 +1,9 @@
 import "./globals.css";
+import { headers } from "next/headers";
 import { APP_NAME, STRINGS } from "../lib/copy.mjs";
-import { currentViewer } from "../lib/auth.mjs";
+import { currentGate } from "../lib/auth.mjs";
+import { safeReturn } from "../lib/gate.mjs";
+import StaffNotice from "../components/StaffNotice.js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,19 +15,18 @@ export const metadata = {
 };
 
 export default async function RootLayout({ children }) {
-  const viewer = await currentViewer();
-  if (!viewer) {
+  const gate = await currentGate();
+  if (!gate.ok) {
+    const headerBag = await headers();
     return (
       <html lang="en">
         <body>
-          <main className="staff">
-            <h1>{STRINGS.staffTitle}</h1>
-            <p>{STRINGS.staffBody}</p>
-          </main>
+          <StaffNotice gate={gate} returnTo={safeReturn(headerBag.get("x-return-path") || "/")} />
         </body>
       </html>
     );
   }
+  const viewer = gate.viewer;
   return (
     <html lang="en">
       <body>

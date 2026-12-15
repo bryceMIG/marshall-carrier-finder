@@ -9,7 +9,8 @@ import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
 import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
-import { gateDecision, isAllowedStaff, staffResponse } from "../src/lib/gate.mjs";
+import { getIdentity } from "../cursor/identity.js";
+import { gateDecision, isAllowedStaff, signInHref, staffResponse, switchAccountHref } from "../src/lib/gate.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
 const FACTS = "this house has a 16 year old roof, 21 year old water heater and no prior coverage. who will take it?";
@@ -39,6 +40,34 @@ test("staff gate rejects anyone outside the office", async () => {
   assert.equal(response.status, 403);
   assert.match(body, /Marshall staff only/);
   assert.match(body, /Only Bryce, Jay, and Dan/);
+  assert.match(body, /href="\/__cursor\/sign-in\?return_to=%2F"/);
+  assert.doesNotMatch(body, /switch-account/);
+  const denied = await staffResponse(
+    gateDecision({ verified: true, email: "Other.User@gmail.com", kind: "person" }),
+    { url: "https://carrier-finder.apps.grok.bot/ask?q=roof" },
+  ).text();
+  assert.match(denied, /other\.user@gmail\.com/);
+  assert.match(denied, /This email cannot open the app/);
+  assert.match(denied, /action="\/__cursor\/switch-account\?return_to=%2Fask%3Fq%3Droof"/);
+  assert.doesNotMatch(denied, /<script>/);
+  const nasty = await staffResponse(
+    gateDecision({ verified: true, email: "<script>", kind: "person" }),
+  ).text();
+  assert.match(nasty, /&lt;script&gt;/);
+  assert.doesNotMatch(nasty, /<script>/);
+  assert.equal(signInHref("/ask"), "/__cursor/sign-in?return_to=%2Fask");
+  assert.equal(switchAccountHref("//evil.com"), "/__cursor/switch-account?return_to=%2F");
+  assert.equal(gateDecision({ verified: false, reason: "missing_header" }).reason, "signed_out");
+  const adapter = {
+    headers: {},
+    get(name) {
+      return name === "x-cursor-identity-v2" ? "abc.def.ghi" : null;
+    },
+  };
+  const missed = await getIdentity(adapter);
+  const found = await getIdentity({ headers: adapter });
+  assert.notEqual(found.reason, missed.reason);
+  assert.ok(found.reason === "app_id_unset" || found.reason === "malformed_token");
 });
 
 test("multi-fact questions parse every fact", () => {
