@@ -1,0 +1,590 @@
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { closeDb, sql } from "../src/lib/db.mjs";
+import { extractPageRules, linesFromRaw } from "../src/lib/extract.mjs";
+import { isHiddenName, looksLikeCredential } from "../src/lib/format.mjs";
+
+const VERSION = "2026-12-15.3";
+const RENAMES = {
+  "Stand Insurance": "Stand",
+  Sagesure: "SageSure",
+  Typtap: "TypTap",
+  Core: "CORE",
+};
+const TYPES = {
+  "Neptune Flood": "flood",
+  "Wright Flood": "flood",
+  "Selective (NFIP)": "NFIP",
+  "Burns & Wilcox": "MGA-wholesaler",
+  Tapco: "MGA-wholesaler",
+  "Bass Underwriters": "MGA-wholesaler",
+  Swyfft: "E&S",
+  Velocity: "E&S",
+};
+const SHEET_NAMES = {
+  AAA: "AAA",
+  ASI: "ASI",
+  "ASI - 5000 or less sq feet": "ASI",
+  "Allstate HO3 (2002 and Newer)": "Allstate",
+  "American Integrity": "American Integrity",
+  "American Integrity Select": "American Integrity",
+  "American Platinum": "American Platinum",
+  "American Traditions": "American Traditions & Modern USA",
+  "Apex Star": "Star(Apex)",
+  Avatar: "Avatar",
+  Bankers: "Bankers",
+  Bass: "Bass Underwriters",
+  CORE: "CORE",
+  Cabrillo: "Cabrillo and Orange Insurance Exchange",
+  "Cabrillo - Orange": "Cabrillo and Orange Insurance Exchange",
+  "Cabrillo Coastal": "Cabrillo and Orange Insurance Exchange",
+  "Capitol Preferred": "Capitol Preferred",
+  "Castle Key": "Castle Key",
+  Centauri: "Centauri - Lilypad",
+  Citizens: "Citizens",
+  Cypress: "Cypress P&C",
+  Edison: "Edison",
+  "Federated National": "Federated National",
+  "Fl Peninsula": "Florida Peninsula",
+  "Florida Family": "Florida Family",
+  "Florida Peninsula": "Florida Peninsula",
+  Frontline: "Frontline",
+  Heritage: "Heritage",
+  "Homeowners Choice": "Homeowners Choice",
+  "Johnson & Johnson": "Johnson & Johnson",
+  Lloyds: "Lloyds(Federated)",
+  Loggerhead: "Loggerhead",
+  Mangrove: "Mangrove",
+  Monarch: "Monarch National",
+  "Monarch National": "Monarch National",
+  "National Fire & Marine": "National Fire & Marine",
+  Olympus: "Olympus",
+  Orchid: "Orchid",
+  "Orion 180": "Orion180",
+  Ovation: "Ovation",
+  Patriot: "Patriot Select",
+  SFIC: "Southern Fidelity Insurance Company",
+  SLIDE: "Slide",
+  "STAR CASUALTY": "Star Casualty",
+  Sagesure: "SageSure",
+  "Sagesure E&S Wilshire": "SageSure",
+  "Security First": "Security First",
+  "Southern Oak": "Southern Oak",
+  "St Johns": "St Johns",
+  "St. Johns": "St Johns",
+  Stillwater: "Stillwater",
+  Swyfft: "Swyfft",
+  Sypher: "Sypher",
+  TRUE: "True Property",
+  TYPTAP: "TypTap",
+  "Towerhill Exchange": "Tower Hill",
+  Trident: "Trident",
+  "United P&C": "United P&C",
+  "Universal NA / ONE ALIANCE": "Universal NA",
+  "Universal P&C": "Universal P&C",
+  VYRD: "Vyrd",
+  Velocity: "Velocity",
+  "Velocity Surplus": "Velocity",
+  Viceroy: "Viceroy",
+};
+
+const NO_GUIDE = [
+  "AonEdge", "Assurant", "Bass Underwriters", "Bristol West", "Flood Risk Solutions",
+  "Flow Flood", "Geico", "GIG Insurance", "Hagerty", "Hull & Co", "Infinity", "Nationwide",
+  "NFIP Direct FEMA", "Safeco", "Seacoast UW", "Wellcare", "Selective (NFIP)",
+];
+
+function displayName(name) {
+  return RENAMES[name] || name;
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') {
+        if (text[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else q = false;
+      } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") {
+      row.push(cur);
+      cur = "";
+    } else if (c === "\n") {
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = "";
+    } else if (c !== "\r") cur += c;
+  }
+  if (cur.length || row.length) {
+    row.push(cur);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell !== ""));
+}
+
+function csvObjects(path) {
+  const raw = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+  const rows = parseCsv(raw);
+  const head = rows.shift();
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] || ""])));
+}
+
+function confidenceFor(date, bucket) {
+  if (bucket && bucket.includes("HIGH")) return "HIGH";
+  if (bucket && bucket.includes("MEDIUM")) return "MEDIUM";
+  if (!date) return "MEDIUM";
+  return date >= "2024-12-15" ? "HIGH" : "MEDIUM";
+}
+
+function plainTitle(carrier, lines) {
+  const word = {
+    HO3: "home", HO5: "home", HO6: "condo", HO4: "renters", DP3: "rental home",
+    DP1: "rental home", flood: "flood", "wind-only": "wind", BOP: "business",
+    GL: "liability",
+  }[lines[0]] || "guide";
+  return `${carrier} ${word} guide`;
+}
+
+function asDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : null;
+}
+
+async function insertChunk(table, columns, rows, size = 20) {
+  const casts = { lines: "jsonb", conditions: "jsonb", aliases: "jsonb", territory: "jsonb" };
+  for (let i = 0; i < rows.length; i += size) {
+    const chunk = rows.slice(i, i + size);
+    const params = [];
+    const values = chunk.map((row) => {
+      const ph = row.map((value, ci) => {
+        params.push(value === undefined ? null : value);
+        const cast = casts[columns[ci]] ? `::${casts[columns[ci]]}` : "";
+        return `$${params.length}${cast}`;
+      });
+      return `(${ph.join(",")})`;
+    });
+    await sql(
+      `insert into ${table} (${columns.join(",")}) values ${values.join(",")}`,
+      params,
+    );
+    if (i && i % 500 === 0) console.log(`  ${table} ${i}`);
+  }
+}
+
+async function main() {
+  const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
+  if (existing[0]?.v === VERSION) {
+    console.log("seed: already loaded", VERSION);
+    await closeDb();
+    return;
+  }
+  console.log("seed: loading sources");
+  const lib = new DatabaseSync("data/library.db", { readOnly: true });
+  const guides = lib.prepare("select * from guides").all();
+  const pages = lib.prepare("select id, guide_id, page, text, method, ocr_conf, needs_check, check_reason from pages").all();
+  lib.close();
+  const inventory = new Map();
+  for (const row of csvObjects("data/guides_inventory.csv")) inventory.set(row.file_id, row);
+  const sheet = csvObjects("data/appetite_from_logins_sheet.csv");
+  const agency = JSON.parse(readFileSync("data/agency_rules_seed.json", "utf8"));
+
+  const names = new Map();
+  const addName = (name, extra = {}) => {
+    if (!name) return;
+    let cur = names.get(name);
+    if (!cur) {
+      cur = { name, aliases: new Set(), excluded: isHiddenName(name) };
+      names.set(name, cur);
+    }
+    for (const alias of extra.aliases || []) cur.aliases.add(alias);
+    if (extra.type) cur.type = extra.type;
+    if (extra.submission_email) cur.submission_email = extra.submission_email;
+    if (extra.excluded || isHiddenName(name)) cur.excluded = true;
+  };
+
+  for (const g of guides) {
+    const shown = displayName(g.carrier);
+    addName(shown, { aliases: shown === g.carrier ? [] : [g.carrier] });
+  }
+  addName("Frontline Commercial", { submission_email: "commercial@flhi.com" });
+  addName("Selective (NFIP)", { type: "NFIP" });
+  addName("SageSure");
+  for (const n of NO_GUIDE) addName(n);
+  for (const row of sheet) {
+    const key = row.carrier_as_written.startsWith("People's Trust")
+      ? "People's Trust"
+      : SHEET_NAMES[row.carrier_as_written] || row.carrier_as_written;
+    addName(displayName(key));
+  }
+
+  console.log("seed: clearing old rows");
+  await sql("delete from guide_pages");
+  await sql("delete from rules");
+  await sql("delete from conflicts");
+  await sql("delete from guides");
+  await sql("delete from carriers");
+  await sql("delete from seed_meta");
+
+  const idByName = new Map();
+  for (const carrier of names.values()) {
+    const type = carrier.type || TYPES[carrier.name] || "admitted";
+    const rows = await sql(
+      `insert into carriers (name, aliases, type, portal_url, submission_email, lines, territory, notes, active, excluded)
+       values ($1,$2::jsonb,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10) returning id`,
+      [
+        carrier.name,
+        JSON.stringify([...carrier.aliases]),
+        type,
+        carrier.name === "Trident" ? "https://portal.tridentreciprocal.com/" : null,
+        carrier.submission_email || null,
+        "[]",
+        JSON.stringify(carrier.name === "Selective (NFIP)" || carrier.name === "Travelers" || carrier.name === "Stand" ? { states: ["FL"] } : {}),
+        carrier.name === "Selective (NFIP)" ? "No guide is in the library. This comes from an office rule." : "",
+        true,
+        Boolean(carrier.excluded),
+      ],
+    );
+    idByName.set(carrier.name, rows[0].id);
+  }
+
+  const guideMeta = guides.map((g) => {
+    const shown = displayName(g.carrier);
+    const inv = inventory.get(g.drive_file_id) || {};
+    const lines = linesFromRaw(g.line || inv.line_guess || "");
+    const date = g.date || inv.title_date || "";
+    return {
+      ...g,
+      shown,
+      lines,
+      date,
+      confidence: g.source_kind === "carrier_email" ? "HIGH" : confidenceFor(date, inv.age_bucket),
+      isLatest: inv.is_latest_of_type === "N" ? false : inv.is_latest_of_type === "Y" ? true : null,
+      plain: plainTitle(shown, lines),
+    };
+  });
+  const newest = new Map();
+  for (const g of guideMeta) {
+    for (const line of g.lines.length ? g.lines : ["HO3"]) {
+      const key = `${g.shown}|${line}`;
+      if ((newest.get(key) || "") < (g.date || "")) newest.set(key, g.date || "");
+    }
+  }
+
+  console.log("seed: guides", guideMeta.length);
+  await insertChunk(
+    "guides",
+    ["id", "carrier_id", "line_raw", "lines", "title", "plain_title", "version_date", "drive_file_id", "drive_link", "source_kind", "parse_status", "n_pages", "n_needs_check", "confidence", "is_latest", "stale", "notes", "folder_link", "sender", "subject"],
+    guideMeta.map((g) => [
+      g.id,
+      idByName.get(g.shown),
+      g.line || "",
+      JSON.stringify(g.lines),
+      g.title || "",
+      g.plain,
+      g.date || null,
+      g.drive_file_id || null,
+      g.link || null,
+      g.source_kind || "guide",
+      g.parse_status || "",
+      g.n_pages || 0,
+      g.n_needs_check || 0,
+      g.confidence,
+      g.isLatest,
+      Boolean(g.stale) || (g.date && g.date < "2024-12-15"),
+      g.notes || "",
+      g.folder_link || "",
+      g.source_kind === "carrier_email" ? (g.id === 10000 ? "Trident Reciprocal, forwarded by Dan Gugino" : "Maggie Grignon") : "",
+      g.source_kind === "carrier_email" ? (g.title || "") : "",
+    ]),
+  );
+
+  console.log("seed: pages", pages.length);
+  const pageRows = [];
+  for (const p of pages) {
+    const text = String(p.text || "").replace(/\u0000/g, "");
+    if (!text.trim()) continue;
+    pageRows.push([
+      p.id,
+      p.guide_id,
+      p.page,
+      text,
+      p.method || "",
+      p.ocr_conf == null || p.ocr_conf === "" ? null : Number(p.ocr_conf),
+      Boolean(p.needs_check),
+      p.check_reason || "",
+    ]);
+  }
+  await insertChunk(
+    "guide_pages",
+    ["id", "guide_id", "page", "text", "method", "ocr_conf", "needs_check", "check_reason"],
+    pageRows,
+    12,
+  );
+
+  console.log("seed: extracting rules");
+  const byGuide = new Map(guideMeta.map((g) => [g.id, g]));
+  const ruleRows = [];
+  let ruleN = 0;
+  for (const p of pages) {
+    const g = byGuide.get(p.guide_id);
+    if (!g || isHiddenName(g.shown)) continue;
+    const text = String(p.text || "");
+    if (!text.trim()) continue;
+    const lines = g.lines.length ? g.lines : [];
+    const hasNewer = (lines.length ? lines : ["HO3"]).some((line) => (newest.get(`${g.shown}|${line}`) || "") > (g.date || ""));
+    const extracted = extractPageRules({
+      text,
+      needsCheck: Boolean(p.needs_check),
+      confidence: g.confidence,
+      guideId: g.id,
+      page: p.page,
+      lines,
+      sourceKind: g.source_kind || "guide",
+      sourceLabel: g.plain,
+      sourceUrl: g.link || "",
+      sourceDate: g.date || "",
+      sender: g.source_kind === "carrier_email" ? "the company" : "",
+      subject: g.source_kind === "carrier_email" ? g.title : "",
+      isLatest: hasNewer ? false : g.isLatest,
+    });
+    for (const rule of extracted) {
+      if (looksLikeCredential(rule.text) || looksLikeCredential(rule.quote)) continue;
+      ruleN += 1;
+      ruleRows.push([
+        `g${g.id}p${p.page}n${ruleN}`,
+        idByName.get(g.shown),
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(rule.conditions || {}),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        rule.sourceLabel,
+        rule.guideId,
+        rule.page,
+        rule.sourceUrl,
+        rule.sourceDate || null,
+        rule.sourceSender || "",
+        rule.sourceSubject || "",
+        (rule.quote || "").slice(0, 800),
+        rule.confidence,
+        rule.status,
+        false,
+        rule.status === "live" ? asDate(rule.sourceDate) : null,
+        rule.verifiedBy || "",
+      ]);
+    }
+  }
+
+  const agencyRules = [];
+  for (const rule of agency.rules || []) {
+    if (isHiddenName(rule.carrier) || rule.rule_group === "AR-7" || rule.id === "AR-7-citizens-never") continue;
+    const name = displayName(rule.carrier === "SageSure (commercial)" ? "SageSure" : rule.carrier === "Frontline (commercial)" ? "Frontline Commercial" : rule.carrier === "Stand" ? "Stand" : rule.carrier);
+    const carrierId = idByName.get(name);
+    if (!carrierId) continue;
+    const email = rule.id.startsWith("DRAFT-trident");
+    agencyRules.push([
+      rule.id,
+      carrierId,
+      rule.line_of_business || rule.line || "HO3",
+      rule.rule_type || "underwriting_note",
+      rule.text,
+      JSON.stringify(rule.structured_conditions || {}),
+      Boolean(rule.hard),
+      email ? "carrier_email" : "agency_rule",
+      email ? "An email from the company" : "Agency rule (Bryce)",
+      email ? 10000 : null,
+      email ? 1 : null,
+      email ? "https://mail.google.com/mail/u/?authuser=bryce@marshallig.com#all/1a266004a9917ad4" : "",
+      email ? "2026-12-11" : "2026-12-14",
+      email ? "Trident Reciprocal, forwarded by Dan Gugino" : "",
+      email ? "Now Available: Homes Older Than 40, Older Roof Referrals & More!" : "",
+      rule.text,
+      email ? "HIGH" : rule.confidence || "HIGH",
+      rule.status || "live",
+      false,
+      email ? null : "2026-12-14",
+      email ? "" : "bryce@marshallig.com",
+    ]);
+  }
+
+  let sheetSkipped = 0;
+  const sheetRules = [];
+  sheet.forEach((row, i) => {
+    const blob = `${row.criterion} ${row.value}`;
+    if (looksLikeCredential(blob)) {
+      sheetSkipped += 1;
+      return;
+    }
+    const rawName = row.carrier_as_written.startsWith("People's Trust")
+      ? "People's Trust"
+      : SHEET_NAMES[row.carrier_as_written] || row.carrier_as_written;
+    const name = displayName(rawName);
+    if (isHiddenName(name)) return;
+    const carrierId = idByName.get(name);
+    if (!carrierId) return;
+    const built = sheetRule(row);
+    sheetRules.push([
+      `sheet${i}`,
+      carrierId,
+      built.line,
+      built.ruleType,
+      `${name}: ${row.criterion} = ${row.value}`.slice(0, 500),
+      JSON.stringify(built.conditions),
+      false,
+      "logins_sheet",
+      "An old office list",
+      null,
+      null,
+      "",
+      null,
+      "",
+      "",
+      String(row.value || "").slice(0, 300),
+      "LOW",
+      "draft",
+      true,
+      null,
+      "",
+    ]);
+  });
+
+  console.log("seed: rules", ruleRows.length + agencyRules.length + sheetRules.length);
+  const ruleCols = ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"];
+  await insertChunk("rules", ruleCols, ruleRows, 40);
+  await insertChunk("rules", ruleCols, agencyRules, 20);
+  await insertChunk("rules", ruleCols, sheetRules, 40);
+
+  console.log("seed: conflicts");
+  const liveNums = await sql(
+    "select r.id, r.carrier_id, r.conditions, r.status, r.source_kind from rules r where r.conditions::text like '%min_coverage_a%'",
+  );
+  const byCarrier = new Map();
+  for (const row of liveNums) {
+    const list = byCarrier.get(row.carrier_id) || [];
+    list.push(row);
+    byCarrier.set(row.carrier_id, list);
+  }
+  let conflicts = 0;
+  const conflictCarriers = new Set();
+  for (const [carrierId, list] of byCarrier) {
+    if (conflictCarriers.has(carrierId)) continue;
+    const nums = list.map((row) => {
+      const cond = typeof row.conditions === "string" ? JSON.parse(row.conditions) : row.conditions;
+      const block = cond.min_coverage_a || {};
+      return { row, values: [block.default, block.tri, ...Object.values(block.counties || {})].filter((n) => n != null) };
+    }).filter((x) => x.values.length);
+    for (let a = 0; a < nums.length && !conflictCarriers.has(carrierId); a++) {
+      for (let b = a + 1; b < nums.length; b++) {
+        const left = nums[a];
+        const right = nums[b];
+        if (left.row.source_kind === right.row.source_kind) continue;
+        const differ = left.values.some((n) => right.values.every((m) => Math.abs(n - m) > 1000));
+        if (!differ) continue;
+        await sql(
+          "insert into conflicts (carrier_id, field_name, summary, rule_a, rule_b, status) values ($1,$2,$3,$4,$5,$6)",
+          [carrierId, "min_coverage_a", "Two sources give a different Coverage A minimum. The newer office or guide rule wins. Please check.", left.row.id, right.row.id, "open"],
+        );
+        conflicts += 1;
+        conflictCarriers.add(carrierId);
+        break;
+      }
+    }
+  }
+
+  const standId = idByName.get("Stand");
+  if (standId && !conflictCarriers.has(standId)) {
+    await sql(
+      "insert into conflicts (carrier_id, field_name, summary, rule_a, rule_b, status) values ($1,$2,$3,$4,$5,$6)",
+      [
+        standId,
+        "min_coverage_a",
+        "An old Stand guide says $1,000,000 in South Florida. Our office rule says $750,000. We use $750,000.",
+        "AR-5-stand-min-cova",
+        "guide-2026-07-22",
+        "open",
+      ],
+    );
+    conflicts += 1;
+  }
+
+  console.log("seed: search index");
+  try {
+    await sql("update guide_pages set tsv = to_tsvector('simple', left(coalesce(text, ''), 100000))");
+    await sql("create index if not exists guide_pages_tsv_idx on guide_pages using gin (tsv)");
+  } catch (error) {
+    console.log("seed: search index skipped", error.message);
+  }
+
+  const counts = await sql(`
+    select
+      (select count(*)::int from carriers where excluded = false) as carriers,
+      (select count(*)::int from carriers where excluded = true) as hidden,
+      (select count(*)::int from rules where status = 'live') as live,
+      (select count(*)::int from rules where status = 'draft') as draft,
+      (select count(*)::int from guides) as guides,
+      (select count(*)::int from guide_pages) as pages,
+      (select count(*)::int from guide_pages where needs_check) as needs_check,
+      (select count(*)::int from conflicts where status = 'open') as conflicts
+  `);
+  const failed = guideMeta
+    .filter((g) => !String(g.parse_status || "").startsWith("ok") || !g.n_pages)
+    .map((g) => ({ carrier: g.shown, title: g.title, status: g.parse_status, link: g.link }));
+  const review = guideMeta
+    .filter((g) => g.n_needs_check > 0 || String(g.parse_status || "").includes("missing"))
+    .map((g) => ({ carrier: g.shown, title: g.title, needsCheck: g.n_needs_check, status: g.parse_status }));
+  const noGuide = [...names.keys()].filter((name) => !isHiddenName(name) && !guideMeta.some((g) => g.shown === name));
+  const summary = {
+    version: VERSION,
+    ...counts[0],
+    sheetSkipped,
+    failed,
+    reviewCount: review.length,
+    review,
+    carriersWithoutGuide: noGuide.sort(),
+  };
+  await sql("insert into seed_meta (k, v) values ($1, $2)", ["version", VERSION]);
+  await sql("insert into seed_meta (k, v) values ($1, $2)", ["summary", JSON.stringify(summary)]);
+  await writeFile("data/seed-report.json", JSON.stringify(summary, null, 2));
+  console.log("seed: done", counts[0], "failed", failed.length, "review", review.length, "no guide", noGuide.length);
+  await closeDb();
+}
+
+function sheetRule(row) {
+  const crit = row.criterion || "";
+  const value = row.value || "";
+  const yes = /^(yes|y)$/i.test(value.trim());
+  const no = /^(no|n)$/i.test(value.trim());
+  let line = "HO3";
+  let ruleType = "underwriting_note";
+  const conditions = {};
+  if (/^DP-?3$/i.test(crit)) line = "DP3";
+  else if (/HO-?6/i.test(crit)) line = "HO6";
+  else if (/HO-?4/i.test(crit)) line = "HO4";
+  else if (/flood/i.test(crit)) line = "flood";
+  if (/^(DP-?3|HO-?6|HO-?4)$/i.test(crit) && yes) ruleType = "appetite_yes";
+  if (/^(DP-?3|HO-?6|HO-?4)$/i.test(crit) && no) ruleType = "appetite_no";
+  const money = value.match(/([\d,]{5,})/);
+  if (money && /min|tri-county min|coveage|coverage/i.test(crit)) {
+    const n = Number(money[1].replace(/,/g, ""));
+    if (/tri-county/i.test(crit)) {
+      conditions.min_coverage_a = { tri: n, counties: { "Miami-Dade": n, Broward: n, "Palm Beach": n } };
+    } else conditions.min_coverage_a = { default: n };
+    ruleType = "eligibility_requirement";
+  }
+  return { line, ruleType, conditions };
+}
+
+main().catch(async (error) => {
+  console.error(error);
+  await closeDb().catch(() => undefined);
+  process.exit(1);
+});

@@ -1,0 +1,10 @@
+node_modules
+.next
+.pglite
+.pglite-test
+data/seed-report.json
+data/tessdata
+.env
+.env.*
+*.log
+npm-debug.log*

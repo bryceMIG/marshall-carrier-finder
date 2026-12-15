@@ -1,0 +1,549 @@
+{
+  "generated": "2026-12-14",
+  "note": "7 agency rules from spec section 3C, split into atomic rules (rule_group AR-1..AR-7). Seed as status=live, confidence=HIGH.",
+  "rule_count": 22,
+  "rules": [
+    {
+      "id": "AR-1-travelers-yes-gl",
+      "carrier": "Travelers",
+      "line_of_business": "GL",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes GL.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-yes-liquor",
+      "carrier": "Travelers",
+      "line_of_business": "liquor",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes liquor.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-yes-wc",
+      "carrier": "Travelers",
+      "line_of_business": "WC",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes WC.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-yes-commercial",
+      "carrier": "Travelers",
+      "line_of_business": "commercial auto",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes commercial auto.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-yes-personal",
+      "carrier": "Travelers",
+      "line_of_business": "personal auto",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes personal auto.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-yes-umbrella",
+      "carrier": "Travelers",
+      "line_of_business": "umbrella (personal/commercial)",
+      "rule_type": "appetite_yes",
+      "text": "Travelers (FL) writes umbrella (personal/commercial).",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-no-commercial",
+      "carrier": "Travelers",
+      "line_of_business": "commercial property",
+      "rule_type": "appetite_no",
+      "text": "Travelers (FL) does NOT write commercial property.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-no-bop",
+      "carrier": "Travelers",
+      "line_of_business": "BOP",
+      "rule_type": "appetite_no",
+      "text": "Travelers (FL) does NOT write BOP.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-1-travelers-gl-package-exception",
+      "carrier": "Travelers",
+      "line_of_business": "GL",
+      "rule_type": "underwriting_note",
+      "text": "Exception: GL-only can be written via the Travelers package product (no property).",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ],
+        "product": "Travelers package",
+        "property_included": false
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-1"
+    },
+    {
+      "id": "AR-2-frontline-comm-yes",
+      "carrier": "Frontline (commercial)",
+      "line_of_business": "commercial property",
+      "rule_type": "appetite_yes",
+      "text": "Frontline commercial writes commercial property only.",
+      "structured_conditions": {
+        "states": [
+          "FL"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-2"
+    },
+    {
+      "id": "AR-2-frontline-comm-no-gl",
+      "carrier": "Frontline (commercial)",
+      "line_of_business": "GL",
+      "rule_type": "appetite_no",
+      "text": "Frontline commercial does not write GL.",
+      "structured_conditions": {},
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-2"
+    },
+    {
+      "id": "AR-2-frontline-comm-submit",
+      "carrier": "Frontline (commercial)",
+      "line_of_business": "commercial property",
+      "rule_type": "submission_requirement",
+      "text": "Submit to commercial@flhi.com with ACORD 125 + ACORD 140 + the current policy.",
+      "structured_conditions": {
+        "submission_email": "commercial@flhi.com",
+        "required_docs": [
+          "ACORD 125",
+          "ACORD 140",
+          "current policy"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-2"
+    },
+    {
+      "id": "AR-3-frontline-ho-trust",
+      "carrier": "Frontline",
+      "line_of_business": "HO3",
+      "rule_type": "underwriting_note",
+      "text": "Frontline homeowners, trust-owned homes: write in the owners' personal names and answer Yes to the 'owned by a trust' question. Add the spouse as Second Named Insured.",
+      "structured_conditions": {
+        "ownership": "trust",
+        "applies_to_lines": [
+          "HO3",
+          "HO5",
+          "HO6",
+          "DP3 (verify)"
+        ],
+        "named_insured": "owners' personal names",
+        "trust_question_answer": "Yes",
+        "second_named_insured": "spouse"
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-3",
+      "note": "Spec says 'Frontline homeowners'; applies_to_lines beyond HO3 to be confirmed by Bryce."
+    },
+    {
+      "id": "AR-4-orion-flood-owner-occ",
+      "carrier": "Orion180",
+      "line_of_business": "flood",
+      "rule_type": "eligibility_requirement",
+      "text": "Orion180 flood: owner-occupied only.",
+      "structured_conditions": {
+        "occupancy_allowed": [
+          "owner"
+        ]
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-4",
+      "hard": true
+    },
+    {
+      "id": "AR-4-orion-flood-no-rental",
+      "carrier": "Orion180",
+      "line_of_business": "flood",
+      "rule_type": "appetite_no",
+      "text": "Orion180 flood does not take rental, tenant-occupied or vacant risks; route those to Selective (NFIP).",
+      "structured_conditions": {
+        "occupancy_excluded": [
+          "tenant",
+          "rental",
+          "vacant"
+        ],
+        "redirect_to": "Selective (NFIP)"
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-4"
+    },
+    {
+      "id": "AR-4-selective-nfip-rental",
+      "carrier": "Selective (NFIP)",
+      "line_of_business": "flood",
+      "rule_type": "appetite_yes",
+      "text": "Rental, tenant-occupied and vacant flood risks go to Selective (NFIP).",
+      "structured_conditions": {
+        "occupancy_allowed": [
+          "tenant",
+          "rental",
+          "vacant"
+        ],
+        "program": "NFIP"
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-4"
+    },
+    {
+      "id": "AR-5-stand-min-cova",
+      "carrier": "Stand",
+      "line_of_business": "HO3",
+      "rule_type": "eligibility_requirement",
+      "text": "Stand (FL HO): minimum Coverage A is $500,000 Rest of State and $750,000 in Miami-Dade, Broward and Palm Beach.",
+      "structured_conditions": {
+        "min_coverage_a": {
+          "default": 500000,
+          "counties": {
+            "Miami-Dade": 750000,
+            "Broward": 750000,
+            "Palm Beach": 750000
+          }
+        }
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-5",
+      "hard": true,
+      "confirmed_note": "Bryce (Google Chat 2026-12-14 6:12 PM ET): Stand updated its minimums to $750k Tri-County (Miami-Dade, Broward, Palm Beach) and $500k elsewhere. The 2026-07-22 QR ($1M Tri-County) is outdated. Stand AE Maggie Grignon sent an updated '09.26 HO3 QRG' to bryce@ on 2026-11-13 (msg 1a1d5469b94efe18); add it to Drive as the current Stand guide. No conflict flag.",
+      "verify": false
+    },
+    {
+      "id": "AR-5-stand-cova-rc",
+      "carrier": "Stand",
+      "line_of_business": "HO3",
+      "rule_type": "eligibility_requirement",
+      "text": "Stand: Coverage A must be 100-125% of replacement cost.",
+      "structured_conditions": {
+        "coverage_a_pct_of_replacement_cost": {
+          "min": 100,
+          "max": 125
+        }
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-5",
+      "hard": true
+    },
+    {
+      "id": "AR-6-sagesure-comm-loi",
+      "carrier": "SageSure (commercial)",
+      "line_of_business": "commercial property",
+      "rule_type": "limit",
+      "text": "SageSure commercial: default loss of income / rental income limit $100,000.",
+      "structured_conditions": {
+        "default_loss_of_income_limit": 100000
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-6",
+      "note": "Spec does not say whether this is BOP or commercial property; applies to SageSure commercial generally."
+    },
+    {
+      "id": "AR-7-citizens-never",
+      "carrier": "Citizens",
+      "line_of_business": "*",
+      "rule_type": "appetite_no",
+      "text": "The agency does not write Citizens. Never suggest it.",
+      "structured_conditions": {
+        "global_exclude": true
+      },
+      "source": "Agency rule (Bryce)",
+      "source_ref": {
+        "type": "Agency rule (Bryce)",
+        "document": "Bryce Dees email 'Plug-and-play build prompt: Marshall Carrier Finder app', section 3C",
+        "gmail_message_id": "1a276a4c4c409381",
+        "mailbox": "bryce@marshallig.com",
+        "sent": "2026-12-14 5:20 PM ET"
+      },
+      "confidence": "HIGH",
+      "status": "live",
+      "last_verified": "2026-12-14",
+      "verified_by": "bryce@marshallig.com",
+      "rule_group": "AR-7",
+      "hard": true
+    },
+    {
+      "id": "DRAFT-trident-rce-300k",
+      "carrier": "Trident",
+      "line": "HO3",
+      "status": "draft",
+      "confidence": "MEDIUM",
+      "text": "Trident HO3 (eff. 2026-12-11): if Trident's RCE is $250,000-$299,999, raise Coverage A to $300,000 and use Submit to UW before binding. RCE under $250,000 cannot be quoted.",
+      "source": "Trident email forwarded by Dan Gugino (sm@) 2026-12-11, bryce@ msg 1a266004a9917ad4"
+    },
+    {
+      "id": "DRAFT-trident-41plus-homes",
+      "carrier": "Trident",
+      "line": "HO3",
+      "status": "draft",
+      "confidence": "MEDIUM",
+      "text": "Trident HO3 (eff. 2026-12-11) now accepts homes 41+ years old. To bind: plumbing system fully replaced within 60 yrs, fixtures within 40 yrs, electrical panel within 40 yrs. Referred to UW after bind: plumbing 61+ / fixtures 41+, indoor water heater 16+, HVAC in/above living area 26+. Verify with a 4-point within 15 days or CHRP self-inspection within 20 days.",
+      "source": "Trident email forwarded by Dan Gugino (sm@) 2026-12-11, bryce@ msg 1a266004a9917ad4 (attached UW Eligibility & Referral Guide for Homes 41+)"
+    }
+  ]
+}
