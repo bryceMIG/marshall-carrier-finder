@@ -293,11 +293,11 @@ function matchMoney(raw) {
 
 function matchRoof(raw) {
   const typeRe = /(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)/i;
-  let m = raw.match(/(\d{1,2})\s*(?:year|yr)s?\s*old\s*(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)?\s*roof/i);
+  let m = raw.match(/(\d{1,2})[-\s]*(?:year|yr)s?[-\s]*old\s*(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)?\s*roof/i);
   if (m) return { age: Number(m[1]), type: roofType(m[2]) };
   m = raw.match(/(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)\s+roof[^.]{0,40}?(\d{1,2})\s*(?:year|yr)/i);
   if (m) return { age: Number(m[2]), type: roofType(m[1]) };
-  m = raw.match(/(\d{1,2})\s*(?:year|yr)s?\s*old\s*roof/i);
+  m = raw.match(/(\d{1,2})[-\s]*(?:year|yr)s?[-\s]*old\s*roof/i);
   if (m) return { age: Number(m[1]), type: null };
   m = raw.match(/roof(?:\s+\w+){0,4}?\s*(?:is|of|age)?\s*(\d{1,2})\s*(?:year|yr)/i);
   if (m) {

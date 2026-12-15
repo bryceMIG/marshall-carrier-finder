@@ -422,8 +422,122 @@ async function unhideCitizens() {
   console.log("seed: citizens rules", ruleRows.length);
 }
 
+async function importCitizensManual() {
+  const carriers = await sql("select id from carriers where lower(name) = 'citizens'");
+  if (!carriers[0]) return;
+  const driveId = "1p3TbHqwUzJvIF6GxDKECfHfRX3h8a7C1";
+  const existing = await sql("select id from guides where drive_file_id = $1", [driveId]);
+  if (existing[0]) return;
+  const manual = JSON.parse(readFileSync("data/library/citizens-uw-2024.json", "utf8"));
+  const guideId = 22001;
+  const taken = await sql("select id from guides where id = $1", [guideId]);
+  if (taken[0]) throw new Error("citizens manual guide id is already used");
+  const carrierId = carriers[0].id;
+  const lines = manual.lines || ["HO3", "HO6"];
+  const link = safeHref(`https://drive.google.com/file/d/${driveId}/view`);
+  const needs = manual.pages.filter((page) => page.needs_check).length;
+  const parseStatus = needs ? `ok_with_${needs}_needs_check_pages` : "ok";
+  await sql(
+    `insert into guides (
+      id, carrier_id, line_raw, lines, title, plain_title, version_date, drive_file_id, drive_link,
+      source_kind, parse_status, n_pages, n_needs_check, confidence, is_latest, stale, notes,
+      folder_link, sender, subject, added_by, added_at, approved_by, approved_at, file_name
+    ) values (
+      $1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,
+      'guide',$10,$11,$12,'MEDIUM',true,false,'',
+      '','','','office',now(),'office',now(),$13
+    )`,
+    [
+      guideId,
+      carrierId,
+      lines.join(", "),
+      JSON.stringify(lines),
+      manual.title,
+      manual.plain_title,
+      manual.version_date,
+      driveId,
+      link,
+      parseStatus,
+      manual.pages.length,
+      needs,
+      manual.file_name,
+    ],
+  );
+  const pageRows = manual.pages.map((page) => [
+    2210000 + page.page,
+    guideId,
+    page.page,
+    String(page.text || "").replace(/\u0000/g, ""),
+    "ocr",
+    page.ocr_conf == null ? null : Number(page.ocr_conf),
+    Boolean(page.needs_check),
+    page.check_reason || "",
+  ]);
+  await insertChunk(
+    "guide_pages",
+    ["id", "guide_id", "page", "text", "method", "ocr_conf", "needs_check", "check_reason"],
+    pageRows,
+    12,
+  );
+  const ruleRows = [];
+  let n = 0;
+  for (const page of manual.pages) {
+    const extracted = extractPageRules({
+      text: String(page.text || ""),
+      needsCheck: Boolean(page.needs_check),
+      confidence: "MEDIUM",
+      guideId,
+      page: page.page,
+      lines,
+      sourceKind: "guide",
+      sourceLabel: manual.plain_title,
+      sourceUrl: link,
+      sourceDate: manual.version_date,
+      sender: "",
+      subject: "",
+      isLatest: true,
+    });
+    for (const rule of extracted) {
+      if (looksLikeCredential(rule.text) || looksLikeCredential(rule.quote)) continue;
+      n += 1;
+      ruleRows.push([
+        `g${guideId}p${page.page}n${n}`,
+        carrierId,
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(rule.conditions || {}),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        rule.sourceLabel,
+        guideId,
+        page.page,
+        link,
+        manual.version_date,
+        "",
+        "",
+        (rule.quote || "").slice(0, 800),
+        rule.confidence,
+        rule.status,
+        Boolean(page.needs_check),
+        rule.status === "live" ? asDate(manual.version_date) : null,
+        rule.status === "live" ? "office" : "",
+      ]);
+    }
+  }
+  if (ruleRows.length) {
+    await insertChunk(
+      "rules",
+      ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"],
+      ruleRows,
+    );
+  }
+  console.log("seed: citizens 2024 manual", manual.pages.length, "pages,", needs, "need a check,", ruleRows.length, "rules");
+}
+
 async function main() {
   await unhideCitizens();
+  await importCitizensManual();
   const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
   if (existing[0]?.v === VERSION) {
     console.log("seed: already loaded", VERSION);
