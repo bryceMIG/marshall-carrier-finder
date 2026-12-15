@@ -2,6 +2,7 @@ import "./globals.css";
 import { headers } from "next/headers";
 import { APP_NAME, STRINGS } from "../lib/copy.mjs";
 import { currentGate } from "../lib/auth.mjs";
+import { googleConfigured } from "../lib/google.mjs";
 import { safeReturn } from "../lib/gate.mjs";
 import StaffNotice from "../components/StaffNotice.js";
 
@@ -21,7 +22,7 @@ export default async function RootLayout({ children }) {
     return (
       <html lang="en">
         <body>
-          <StaffNotice gate={gate} returnTo={safeReturn(headerBag.get("x-return-path") || "/")} />
+          <StaffNotice returnTo={safeReturn(headerBag.get("x-return-path") || "/")} ready={googleConfigured()} />
         </body>
       </html>
     );
@@ -39,9 +40,12 @@ export default async function RootLayout({ children }) {
             <a href="/carriers">{STRINGS.carriers}</a>
             <a href="/grid">{STRINGS.grid}</a>
             {viewer.role === "admin" ? <a href="/admin">{STRINGS.admin}</a> : null}
+            <form action="/api/auth/sign-out" method="post">
+              <button className="nav-out" type="submit">{STRINGS.signOut}</button>
+            </form>
           </nav>
         </header>
-        {viewer.simulated ? <p className="banner">{STRINGS.testBanner}</p> : null}
+        <p className="banner">{STRINGS.staffAs} {viewer.email}.</p>
         <main>{children}</main>
         <footer>{STRINGS.footer}</footer>
       </body>

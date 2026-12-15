@@ -9,65 +9,66 @@ import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
 import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
-import { getIdentity } from "../cursor/identity.js";
-import { gateDecision, isAllowedStaff, signInHref, staffResponse, switchAccountHref } from "../src/lib/gate.mjs";
+import { isAdminEmail, isOfficeEmail, officeAccount, signInHref, staffResponse } from "../src/lib/gate.mjs";
+import { redirectUri } from "../src/lib/google.mjs";
+import { clearSessionCookie, cookieSecure, issueSession, sessionCookie, viewerFromToken } from "../src/lib/session.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
 const FACTS = "this house has a 16 year old roof, 21 year old water heater and no prior coverage. who will take it?";
 
-test("staff gate rejects anyone outside the office", async () => {
-  assert.equal(isAllowedStaff("bryce@marshallig.com"), true);
-  assert.equal(isAllowedStaff("Bryce@Marshallig.com"), true);
-  assert.equal(isAllowedStaff("jay@marshallig.com"), true);
-  assert.equal(isAllowedStaff("sm@marshallig.com"), true);
-  assert.equal(isAllowedStaff("agent@marshallig.com"), false);
-  assert.equal(isAllowedStaff("a@gmail.com"), false);
-  assert.equal(isAllowedStaff("a@marshallig.com.evil.com"), false);
-  assert.equal(isAllowedStaff(""), false);
-  assert.equal(isAllowedStaff("marshallig.com"), false);
-  assert.equal(gateDecision({ verified: true, email: "a@gmail.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "agent@marshallig.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: false, email: "bryce@marshallig.com", kind: "person" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "", kind: "key" }).ok, false);
-  assert.equal(gateDecision({ verified: true, email: "bryce@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "jay@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "sm@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person", simulated: true }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person" }).ok, false);
-  const response = staffResponse();
-  const body = await response.text();
-  assert.equal(response.status, 403);
-  assert.match(body, /Marshall staff only/);
-  assert.match(body, /Only Bryce, Jay, and Dan/);
-  assert.match(body, /href="\/__cursor\/sign-in\?return_to=%2F"/);
-  assert.doesNotMatch(body, /switch-account/);
-  const denied = await staffResponse(
-    gateDecision({ verified: true, email: "Other.User@gmail.com", kind: "person" }),
-    { url: "https://carrier-finder.apps.grok.bot/ask?q=roof" },
-  ).text();
-  assert.match(denied, /other\.user@gmail\.com/);
-  assert.match(denied, /This email cannot open the app/);
-  assert.match(denied, /action="\/__cursor\/switch-account\?return_to=%2Fask%3Fq%3Droof"/);
-  assert.doesNotMatch(denied, /<script>/);
-  const nasty = await staffResponse(
-    gateDecision({ verified: true, email: "<script>", kind: "person" }),
-  ).text();
-  assert.match(nasty, /&lt;script&gt;/);
-  assert.doesNotMatch(nasty, /<script>/);
-  assert.equal(signInHref("/ask"), "/__cursor/sign-in?return_to=%2Fask");
-  assert.equal(switchAccountHref("//evil.com"), "/__cursor/switch-account?return_to=%2F");
-  assert.equal(gateDecision({ verified: false, reason: "missing_header" }).reason, "signed_out");
-  const adapter = {
-    headers: {},
-    get(name) {
-      return name === "x-cursor-identity-v2" ? "abc.def.ghi" : null;
-    },
-  };
-  const missed = await getIdentity(adapter);
-  const found = await getIdentity({ headers: adapter });
-  assert.notEqual(found.reason, missed.reason);
-  assert.ok(found.reason === "app_id_unset" || found.reason === "malformed_token");
+test("google sign-in allows any verified Marshall account and keeps three admins", async () => {
+  const account = (email, extra = {}) => officeAccount({
+    email_verified: true,
+    hd: "marshallig.com",
+    name: "Sam",
+    email,
+    ...extra,
+  });
+  assert.equal(account("agent@marshallig.com").viewer.role, "agent");
+  assert.equal(account("Bryce@Marshallig.com").viewer.role, "admin");
+  assert.equal(account("jay@marshallig.com").viewer.role, "admin");
+  assert.equal(account("sm@marshallig.com").viewer.role, "admin");
+  assert.equal(isOfficeEmail("agent@marshallig.com"), true);
+  assert.equal(isAdminEmail("agent@marshallig.com"), false);
+  assert.equal(officeAccount({ email_verified: false, hd: "marshallig.com", email: "bryce@marshallig.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: "true", hd: "marshallig.com", email: "bryce@marshallig.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: true, hd: "gmail.com", email: "a@gmail.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: true, email: "agent@marshallig.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com.evil.com", email: "a@marshallig.com.evil.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com", email: "person@gmail.com" }).ok, false);
+  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com", email: "" }).ok, false);
+
+  const secret = "test-secret-test-secret-test-secret";
+  const agentToken = await issueSession(account("agent@marshallig.com").viewer, secret);
+  assert.equal((await viewerFromToken(agentToken, secret)).role, "agent");
+  assert.equal(await viewerFromToken(agentToken, "other-secret-other-secret-other"), null);
+  const adminToken = await issueSession(account("bryce@marshallig.com").viewer, secret);
+  assert.equal((await viewerFromToken(adminToken, secret)).role, "admin");
+
+  const published = { headers: { get: (name) => (name === "host" ? "internal.provider" : "") }, url: "http://internal.provider/api/auth/callback" };
+  assert.equal(redirectUri(published), "https://carrier-finder.apps.grok.bot/api/auth/callback");
+  assert.equal(cookieSecure(published), true);
+  const local = { headers: { get: () => "127.0.0.1:3000" } };
+  assert.equal(cookieSecure(local), false);
+  const cookie = sessionCookie("abc.def", published);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /Secure/);
+  assert.doesNotMatch(sessionCookie("abc.def", local), /Secure/);
+  assert.match(clearSessionCookie(published), /Max-Age=0/);
+
+  const body = await staffResponse().text();
+  assert.equal(staffResponse().status, 403);
+  assert.match(body, /Sign in with Google/);
+  assert.match(body, /href="\/api\/auth\/google\?next=%2F"/);
+  assert.doesNotMatch(body, /__cursor/);
+  const denied = await staffResponse({ ok: false, reason: "domain" }).text();
+  assert.match(denied, /That Google account cannot open this/);
+  const setup = await staffResponse({ ok: false, reason: "signed_out" }, null, false).text();
+  assert.match(setup, /Sign-in is not ready yet/);
+  assert.doesNotMatch(setup, /api\/auth\/google/);
+  assert.equal(signInHref("/?error=domain"), "/api/auth/google?next=%2F");
+  assert.equal(signInHref("//evil.com"), "/api/auth/google?next=%2F");
 });
 
 test("multi-fact questions parse every fact", () => {

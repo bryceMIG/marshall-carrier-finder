@@ -1,23 +1,21 @@
-import { getIdentity } from "../../cursor/identity.js";
-import { gateDecision, staffResponse } from "./gate.mjs";
-import { safeBack, writeAllowed } from "./auth.mjs";
+import { viewerFromRequest, safeBack, writeAllowed } from "./auth.mjs";
+import { googleConfigured } from "./google.mjs";
+import { staffResponse } from "./gate.mjs";
 import { STRINGS } from "./copy.mjs";
 
 export async function guardWrite(request) {
-  const identity = await getIdentity(request);
-  const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse(gate, request) };
+  const viewer = await viewerFromRequest(request);
+  if (!viewer) return { response: staffResponse({ ok: false, reason: "signed_out" }, request, googleConfigured()) };
   if (!writeAllowed(request)) {
     return { response: new Response("Bad request", { status: 400, headers: { "cache-control": "private, no-store" } }) };
   }
-  return { viewer: gate.viewer };
+  return { viewer };
 }
 
 export async function guardRead(request) {
-  const identity = await getIdentity(request);
-  const gate = gateDecision(identity);
-  if (!gate.ok) return { response: staffResponse(gate, request) };
-  return { viewer: gate.viewer };
+  const viewer = await viewerFromRequest(request);
+  if (!viewer) return { response: staffResponse({ ok: false, reason: "signed_out" }, request, googleConfigured()) };
+  return { viewer };
 }
 
 export function finish(request, result) {

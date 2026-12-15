@@ -6,31 +6,29 @@ export const ADMINS = new Set([
   "sm@marshallig.com",
 ]);
 
-/** Invented local preview. A published sign-in never sets simulated, so this email cannot get in there. */
-const LOCAL_PREVIEW = "dev.viewer@marshallig.com";
-
-export function isAllowedStaff(email) {
+export function isAdminEmail(email) {
   return ADMINS.has(String(email || "").trim().toLowerCase());
 }
 
-export function gateDecision(identity) {
-  if (!identity || !identity.verified || identity.kind === "key") {
-    return { ok: false, reason: "signed_out" };
-  }
-  const email = String(identity.email || "").trim().toLowerCase();
-  const localPreview = identity.simulated === true && email === LOCAL_PREVIEW;
-  if (!isAllowedStaff(email) && !localPreview) {
-    return { ok: false, reason: "allow", email };
-  }
+export function isOfficeEmail(email) {
+  return /^[^@\s]+@marshallig\.com$/.test(String(email || "").trim().toLowerCase());
+}
+
+/** Google account gate. email_verified must be boolean true, and hd must be the Workspace domain. */
+export function officeAccount(claims) {
+  if (!claims || claims.email_verified !== true) return { ok: false, reason: "unverified" };
+  if (String(claims.hd || "").trim().toLowerCase() !== "marshallig.com") return { ok: false, reason: "domain" };
+  const email = String(claims.email || "").trim().toLowerCase();
+  if (!isOfficeEmail(email)) return { ok: false, reason: "domain" };
   return {
     ok: true,
     viewer: {
       email,
-      role: "admin",
-      name: identity.name || "Agent",
-      sub: identity.sub || "",
-      stage: identity.stage === "preview" ? "preview" : "production",
-      simulated: identity.simulated === true,
+      role: isAdminEmail(email) ? "admin" : "agent",
+      name: String(claims.name || "Agent").replace(/[<>]/g, "").slice(0, 80) || "Agent",
+      sub: String(claims.sub || "").slice(0, 120),
+      stage: "production",
+      simulated: false,
     },
   };
 }
@@ -41,12 +39,25 @@ export function safeReturn(path) {
   return value;
 }
 
-export function signInHref(returnTo) {
-  return "/__cursor/sign-in?return_to=" + encodeURIComponent(safeReturn(returnTo));
+export function nextPath(returnTo) {
+  const url = new URL(safeReturn(returnTo), "https://app.local");
+  url.searchParams.delete("error");
+  const query = url.searchParams.toString();
+  return url.pathname + (query ? `?${query}` : "");
 }
 
-export function switchAccountHref(returnTo) {
-  return "/__cursor/switch-account?return_to=" + encodeURIComponent(safeReturn(returnTo));
+export function signInHref(returnTo) {
+  return "/api/auth/google?next=" + encodeURIComponent(nextPath(returnTo));
+}
+
+export function loginError(returnTo) {
+  try {
+    const code = new URL(safeReturn(returnTo), "https://app.local").searchParams.get("error") || "";
+    if (code === "domain" || code === "unverified" || code === "setup" || code === "retry") return code;
+  } catch {
+    return "";
+  }
+  return "";
 }
 
 function escapeHtml(value) {
@@ -57,18 +68,23 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-export function staffHtml(gate, returnTo = "/") {
+export function staffHtml(gate, returnTo = "/", ready = true) {
   const back = safeReturn(returnTo);
-  const wrong = gate?.reason === "allow";
-  const email = wrong ? escapeHtml(gate.email || "") : "";
-  const account = wrong
-    ? email
-      ? `<p>${STRINGS.staffAs} <strong>${email}</strong>.</p><p>${STRINGS.staffDenied}</p>`
-      : `<p>${STRINGS.staffNoEmail}</p>`
+  const error = gate?.reason === "domain" || gate?.reason === "unverified" || gate?.reason === "setup" || gate?.reason === "retry"
+    ? gate.reason
+    : loginError(back);
+  const note = error === "domain"
+    ? STRINGS.staffDenied
+    : error === "unverified"
+      ? STRINGS.staffUnverified
+      : error === "setup" || !ready
+        ? STRINGS.staffSetup
+        : error === "retry"
+          ? STRINGS.staffRetry
+          : "";
+  const action = ready && error !== "setup"
+    ? `<p><a class="big" href="${escapeHtml(signInHref(back))}">${STRINGS.staffSignIn}</a></p>`
     : "";
-  const action = wrong
-    ? `<form method="post" action="${escapeHtml(switchAccountHref(back))}"><button type="submit">${STRINGS.staffSwitch}</button></form>`
-    : `<p><a class="big" href="${escapeHtml(signInHref(back))}">${STRINGS.staffSignIn}</a></p>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -87,14 +103,14 @@ export function staffHtml(gate, returnTo = "/") {
 <main>
   <h1>${STRINGS.staffTitle}</h1>
   <p>${STRINGS.staffBody}</p>
-  ${account}
+  ${note ? `<p>${note}</p>` : ""}
   ${action}
 </main>
 </body>
 </html>`;
 }
 
-export function staffResponse(gate, request) {
+export function staffResponse(gate, request, ready = true) {
   const decision = gate && gate.ok === false ? gate : { ok: false, reason: "signed_out" };
   let returnTo = "/";
   try {
@@ -107,7 +123,7 @@ export function staffResponse(gate, request) {
   } catch {
     returnTo = "/";
   }
-  return new Response(staffHtml(decision, returnTo), {
+  return new Response(staffHtml(decision, returnTo, ready), {
     status: 403,
     headers: {
       "content-type": "text/html; charset=utf-8",

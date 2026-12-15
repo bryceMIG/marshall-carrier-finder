@@ -1,14 +1,31 @@
-import { headers } from "next/headers";
-import { getIdentity } from "../../cursor/identity.js";
-import { gateDecision } from "./gate.mjs";
+import { cookies } from "next/headers";
+import {
+  OAUTH_COOKIE,
+  SESSION_COOKIE,
+  issueOauth,
+  issueSession,
+  readCookie,
+  readOauth,
+  sessionSecret,
+  viewerFromToken,
+} from "./session.mjs";
 
 export { safeBack, writeAllowed } from "./same-origin.mjs";
+export { officeAccount } from "./gate.mjs";
+
+export async function viewerFromRequest(request) {
+  const token = readCookie(request, SESSION_COOKIE);
+  if (!token) return null;
+  return viewerFromToken(token, await sessionSecret());
+}
 
 export async function currentGate() {
-  // Pass the header bag as request.headers. next/headers() also has a .headers
-  // field, and the identity helper would read that field instead of .get().
-  const identity = await getIdentity({ headers: await headers() });
-  return gateDecision(identity);
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value || "";
+  if (!token) return { ok: false, reason: "signed_out" };
+  const viewer = await viewerFromToken(token, await sessionSecret());
+  if (!viewer) return { ok: false, reason: "signed_out" };
+  return { ok: true, viewer };
 }
 
 export async function currentViewer() {
@@ -16,3 +33,17 @@ export async function currentViewer() {
   return gate.ok ? gate.viewer : null;
 }
 
+export async function beginGoogle({ state, verifier, nonce, next }) {
+  const secret = await sessionSecret();
+  return issueOauth({ state, verifier, nonce, next }, secret);
+}
+
+export async function finishGoogle(request) {
+  const secret = await sessionSecret();
+  const pending = await readOauth(readCookie(request, OAUTH_COOKIE), secret);
+  return { secret, pending };
+}
+
+export async function openSession(viewer) {
+  return issueSession(viewer, await sessionSecret());
+}
