@@ -352,7 +352,78 @@ function loadLibrary() {
   return { guides, pages };
 }
 
+async function unhideCitizens() {
+  await sql("update carriers set excluded = false, active = true where lower(name) = 'citizens'");
+  const carriers = await sql("select id from carriers where lower(name) = 'citizens'");
+  if (!carriers[0]) return;
+  const carrierId = carriers[0].id;
+  const have = await sql("select count(*)::int as n from rules where carrier_id = $1", [carrierId]);
+  if (have[0].n > 0) return;
+  const pages = await sql(
+    `select p.page, p.text, p.needs_check, g.id as guide_id, g.lines, g.plain_title, g.title,
+            g.version_date, g.drive_link, g.confidence, g.source_kind, g.is_latest
+     from guide_pages p join guides g on g.id = p.guide_id
+     where g.carrier_id = $1`,
+    [carrierId],
+  );
+  const ruleRows = [];
+  let n = 0;
+  for (const page of pages) {
+    const lines = Array.isArray(page.lines) ? page.lines : [];
+    const extracted = extractPageRules({
+      text: String(page.text || ""),
+      needsCheck: Boolean(page.needs_check),
+      confidence: page.confidence,
+      guideId: page.guide_id,
+      page: page.page,
+      lines,
+      sourceKind: page.source_kind || "guide",
+      sourceLabel: page.plain_title || page.title || "Citizens guide",
+      sourceUrl: safeHref(page.drive_link) || "",
+      sourceDate: page.version_date || "",
+      sender: "",
+      subject: "",
+      isLatest: page.is_latest !== false,
+    });
+    for (const rule of extracted) {
+      if (looksLikeCredential(rule.text) || looksLikeCredential(rule.quote)) continue;
+      n += 1;
+      ruleRows.push([
+        `g${page.guide_id}p${page.page}n${n}`,
+        carrierId,
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(rule.conditions || {}),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        rule.sourceLabel,
+        rule.guideId,
+        rule.page,
+        rule.sourceUrl,
+        rule.sourceDate || null,
+        "",
+        "",
+        (rule.quote || "").slice(0, 800),
+        rule.confidence,
+        rule.status,
+        false,
+        rule.status === "live" ? asDate(rule.sourceDate) : null,
+        "",
+      ]);
+    }
+  }
+  if (!ruleRows.length) return;
+  await insertChunk(
+    "rules",
+    ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"],
+    ruleRows,
+  );
+  console.log("seed: citizens rules", ruleRows.length);
+}
+
 async function main() {
+  await unhideCitizens();
   const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
   if (existing[0]?.v === VERSION) {
     console.log("seed: already loaded", VERSION);
@@ -519,7 +590,7 @@ async function main() {
         `Subject: ${item.subject}`,
         `Message: ${item.messageId}`,
         "",
-        ...ownRules.map((rule) => rule.quote.replace(/\bcitizens\s+wind pool\b/gi, "wind pool").replace(/\bcitizens\b/gi, "")),
+        ...ownRules.map((rule) => rule.quote),
       ].join("\n"),
       method: "email",
       ocr_conf: null,
@@ -648,7 +719,7 @@ async function main() {
 
   const agencyRules = [];
   for (const rule of agency.rules || []) {
-    if (isHiddenName(rule.carrier) || rule.rule_group === "AR-7" || rule.id === "AR-7-citizens-never") continue;
+    if (rule.rule_group === "AR-7" || rule.id === "AR-7-citizens-never") continue;
     const name = displayName(rule.carrier === "SageSure (commercial)" ? "SageSure" : rule.carrier === "Frontline (commercial)" ? "Frontline Commercial" : rule.carrier === "Stand" ? "Stand" : rule.carrier);
     const carrierId = idByName.get(name);
     if (!carrierId) continue;

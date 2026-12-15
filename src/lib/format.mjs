@@ -34,16 +34,7 @@ export function safeHref(url) {
 
 export function scrubText(text) {
   if (!text) return "";
-  return String(text)
-    .split(/\n+/)
-    .map((line) =>
-      line
-        .split(/(?<=[.!?])\s+/)
-        .filter((s) => !/\bcitizens\b/i.test(s))
-        .join(" "),
-    )
-    .filter((s) => s && !/\bcitizens\b/i.test(s))
-    .join("\n");
+  return String(text);
 }
 
 export function scrubLog(text) {
@@ -71,8 +62,8 @@ export function looksLikeCredential(text) {
   return CREDENTIAL_RES.some((re) => re.test(s));
 }
 
-export function isHiddenName(name) {
-  return /\bcitizens\b/i.test(String(name || ""));
+export function isHiddenName() {
+  return false;
 }
 
 export function confidenceWords(rule) {
@@ -114,8 +105,6 @@ function messageId(url) {
 
 function scrubCarrierName(text) {
   return String(text || "")
-    .replace(/\bcitizens\s+wind pool\b/gi, "wind pool")
-    .replace(/\bcitizens\b/gi, "")
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([,.;])/g, "$1")
     .trim();

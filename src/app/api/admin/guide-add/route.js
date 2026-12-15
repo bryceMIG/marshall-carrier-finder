@@ -45,7 +45,7 @@ export async function POST(request) {
   if (!result?.ok) {
     const code = ["big", "date", "carrier", "file", "sender", "secret", "read", "admin", "name", "lines", "hidden", "dup"].includes(result?.error) ? result.error : "file";
     const url = new URL(`/admin/add?error=${code}`, request.url);
-    if (code === "dup" && result.match && !/\bcitizens?\b/i.test(result.match)) url.searchParams.set("match", result.match);
+    if (code === "dup" && result.match) url.searchParams.set("match", result.match);
     return Response.redirect(url, 303);
   }
   return Response.redirect(new URL(`/admin/add?guide=${result.guideId}`, request.url), 303);

@@ -14,6 +14,7 @@ export const ACTIVE_CARRIERS = [
   "CORE",
   "Cabrillo and Orange Insurance Exchange",
   "Centauri - Lilypad",
+  "Citizens",
   "Cypress P&C",
   "Edison",
   "Flood Risk Solutions",

@@ -327,7 +327,7 @@ async function retrieve(question, liveOnly = false) {
     if (isHiddenName(row.name)) continue;
     for (const line of String(row.text || "").split(/\n+/)) {
       const low = line.toLowerCase();
-      if (terms.every((t) => low.includes(t)) && !/\bcitizens\b/i.test(line)) {
+      if (terms.every((t) => low.includes(t))) {
         hits.push({
           carrier: row.name,
           quote: liveOnly ? "" : scrubText(line).slice(0, 280),

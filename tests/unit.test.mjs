@@ -400,8 +400,7 @@ test("AAA email limits beat the older guide and keep the older date", () => {
   assert.match(cite, /August 18, 2026/);
   assert.match(cite, /Subject: AAA/);
   assert.match(cite, /1a015194d7a3ac5a/);
-  assert.doesNotMatch(cite, /citizens/i);
-  assert.match(cite, /wind pool/);
+  assert.match(cite, /Citizens wind pool/);
   const shutter = judgeAll(
     [{
       name: "AAA",
@@ -515,8 +514,8 @@ test("agents get no upload and only admins can add a guide", () => {
   );
   assert.equal(held.no.length, 0);
   const known = [{ name: "Tower Hill", aliases: [] }, { name: "AAA", aliases: ["Aaa"] }];
-  assert.equal(findCloseCarrier("Citizens", known).error, "hidden");
-  assert.equal(findCloseCarrier("Citizens Property Insurance", known).error, "hidden");
+  assert.equal(findCloseCarrier("Citizens", known), null);
+  assert.equal(findCloseCarrier("Citizens Property Insurance", known), null);
   assert.equal(findCloseCarrier("Tower Hill Insurance", known).match, "Tower Hill");
   assert.equal(findCloseCarrier("Towerhill", known).error, "dup");
   assert.equal(findCloseCarrier("Harbor Test Mutual", known), null);

@@ -614,7 +614,6 @@ function reason(effect, field, sentence, rule) {
 }
 
 function scrubSentence(s) {
-  if (/\bcitizens\b/i.test(s || "")) return "";
   return s;
 }
 

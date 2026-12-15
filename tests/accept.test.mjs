@@ -30,7 +30,6 @@ test("acceptance answers", async () => {
   const selective = [...flood.groups.yes, ...flood.groups.maybe].find((c) => c.name === "Selective (NFIP)");
   assert.ok(selective, "Selective (NFIP) should be offered");
   assert.equal(flood.groups.no.some((c) => c.name === "Orion180"), true);
-  assert.equal(flood.groups.yes.some((c) => /citizens/i.test(c.name)), false);
 
   const min = await answerQuestion("Minimum Coverage A for Stand in Broward?");
   assert.doesNotMatch(min.text, /\bStand\b/);
@@ -50,16 +49,13 @@ test("acceptance answers", async () => {
   const vacant = await answerQuestion("Who writes a vacant DP3 in Volusia?");
   const vacantOk = vacant.fallback || /From:|guide does not say|vacant/i.test(vacant.text);
   assert.equal(vacantOk, true);
-  assert.doesNotMatch(vacant.text, /citizens/i);
+  assert.match(vacant.text, /Citizens/);
 
   const missing = await answerQuestion("Can anyone write a houseboat with a zipline?");
   assert.equal(missing.fallback, true);
   assert.equal(missing.text, STRINGS.fallback);
 
-  const hidden = names.filter((c) => /citizens/i.test(c.name));
-  assert.equal(hidden.length, 0);
-  const blob = JSON.stringify({ bop, flood, min, form, vacant, missing });
-  assert.doesNotMatch(blob, /citizens/i);
+  assert.equal(names.some((carrier) => carrier.name === "Citizens"), true);
 });
 
 test("multi-fact answers use every fact and do not reject an unknown roof type", async () => {
@@ -78,7 +74,7 @@ test("multi-fact answers use every fact and do not reject an unknown roof type",
   const shingle = await answerQuestion("16 year old shingle roof and a diving board. who will take it in Broward?");
   assert.equal(shingle.fallback, false);
   assert.match(shingle.text, /16|shingle|roof/i);
-  assert.doesNotMatch(JSON.stringify(shingle), /citizens/i);
+  assert.match(shingle.text, /Citizens/);
 
   const flood = await answerQuestion("Flood for a tenant-occupied duplex with no prior coverage. who will take it?");
   assert.equal(flood.groups.no.some((c) => c.name === "Orion180"), true);
@@ -109,7 +105,6 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(midText, /1a135a1966fd0806/);
   assert.match(midText, /Ease of Doing Business/);
   assert.match(midText, /H3 agent binding authority increased from \$1 million to \$1\.5 million/);
-  assert.doesNotMatch(midText, /citizens/i);
 
   const high = await answerQuestion("Will AAA take an HO3 with coverage A of $4,000,000?");
   assert.equal(high.groups.no.some((card) => card.name === "AAA"), true);
@@ -122,7 +117,6 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(shutters.text, /1a015194d7a3ac5a/);
   assert.match(shutters.text, /no longer be required/);
   assert.match(shutters.text, /Jay Marshall/);
-  assert.doesNotMatch(shutters.text, /citizens/i);
 
   const seasonal = await answerQuestion("Does a seasonal AAA home still need the primary home with AAA?");
   assert.match(seasonal.text, /October 13, 2026/);
@@ -135,7 +129,7 @@ test("AAA carrier emails win over the older guides", async () => {
   assert.match(zips.text, /Monroe/);
   assert.match(zips.text, /August 18, 2026/);
   assert.match(zips.text, /February 6, 2023/);
-  assert.doesNotMatch(zips.text, /citizens/i);
+  assert.match(zips.text, /Citizens wind pool/);
 
   const rows = await sql(
     "select id, status, confidence, source_kind, source_sender, source_subject from rules where id like 'aaa-2026-%'",
@@ -317,7 +311,7 @@ test("a new carrier stays out of search until an admin approves its first guide"
     body,
   };
   const hidden = await addGuide(admin, { ...base, newCarrier: { name: "Citizens", lines: ["HO3"], note: "" } });
-  assert.equal(hidden.error, "hidden");
+  assert.equal(hidden.error, "dup");
   const citizensAfter = await sql("select id from carriers where name = 'Citizens'");
   assert.equal(citizensAfter.length, citizensBefore.length);
   const dup = await addGuide(admin, { ...base, newCarrier: { name: "Tower Hill Insurance", lines: ["HO3"], note: "" } });
@@ -466,8 +460,9 @@ test("insolvent carriers stay in the library but not in answers", async () => {
   for (const name of hidden) assert.equal(answer.text.includes(name), false);
   const active = await sql("select name from carriers where excluded = false and active = true order by name");
   assert.deepEqual([...active.map((row) => row.name)].sort(), [...ACTIVE_CARRIERS].sort());
-  const citizens = await sql("select excluded from carriers where name = 'Citizens'");
-  assert.equal(citizens[0].excluded, true);
+  const citizens = await sql("select excluded, active from carriers where name = 'Citizens'");
+  assert.equal(citizens[0].excluded, false);
+  assert.equal(citizens[0].active, true);
   const lloyds = await sql("select active from carriers where name = 'Lloyds(Federated)'");
   assert.equal(lloyds[0].active, false);
 });
