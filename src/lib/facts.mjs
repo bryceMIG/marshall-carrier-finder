@@ -162,15 +162,21 @@ export function parseFacts(text, carriers = []) {
   if (/\bpool\b/i.test(raw)) input.hazards.push("pool");
   if (input.hazards.length) asked.hazards = true;
 
-  if (/federal pacific/i.test(raw)) {
+  if (/federal pacific|\bfpe\b/i.test(raw)) {
     input.panel = "federal_pacific";
     asked.panel = true;
-  } else if (/zinsco|stab-?lok/i.test(raw)) {
+  } else if (/zinsco|stab-?lok|stablok/i.test(raw)) {
     input.panel = "zinsco";
     asked.panel = true;
+  } else if (/\bfuses?\b/i.test(raw)) {
+    input.panel = "fuses";
+    asked.panel = true;
   }
-  if (/polybutylene|\bpoly\b/i.test(raw) && /plumb|pipe|water/i.test(raw)) {
+  if (/polybutylene|poly[\s-]?but|quest\s*pipes?|\bpb\b(?:\s*pipes?|\s*piping)?|poly\s*pipes?|poly\s*piping|\bpoly\b/i.test(raw)) {
     input.plumbing = "polybutylene";
+    asked.plumbing = true;
+  } else if (/cast[\s-]?iron/i.test(raw)) {
+    input.plumbing = "cast_iron";
     asked.plumbing = true;
   } else if (/galvanized/i.test(raw)) {
     input.plumbing = "galvanized";
@@ -181,6 +187,11 @@ export function parseFacts(text, carriers = []) {
   if (built) {
     input.yearBuilt = Number(built[1]);
     asked.yearBuilt = true;
+  }
+
+  if (!input.line && (asked.roof || asked.waterHeater || asked.plumbing || asked.panel)) {
+    input.line = "HO3";
+    asked.line = true;
   }
 
   const carrierName = matchCarrier(raw, carriers);
@@ -291,12 +302,20 @@ function matchMoney(raw) {
   return n;
 }
 
+const ROOF_WORD = "architectural|3[\\s-]?tab|shingles?|tiles?|metal|standing seam|flat|wood shake";
+
 function matchRoof(raw) {
-  const typeRe = /(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)/i;
-  let m = raw.match(/(\d{1,2})[-\s]*(?:year|yr)s?[-\s]*old\s*(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)?\s*roof/i);
+  const typeRe = new RegExp(ROOF_WORD, "i");
+  let m = raw.match(new RegExp(`(\\d{1,2})[-\\s]*(?:year|yr)s?[-\\s]*old\\s*(${ROOF_WORD})?\\s*roof`, "i"));
   if (m) return { age: Number(m[1]), type: roofType(m[2]) };
-  m = raw.match(/(architectural|3[\s-]?tab|shingle|tile|metal|flat|wood shake)\s+roof[^.]{0,40}?(\d{1,2})\s*(?:year|yr)/i);
+  m = raw.match(new RegExp(`(${ROOF_WORD})\\s+roof[^.]{0,40}?(\\d{1,2})\\s*(?:year|yr)`, "i"));
   if (m) return { age: Number(m[2]), type: roofType(m[1]) };
+  m = raw.match(/(?:over|older than|more than)\s*(\d{1,2})\s*(?:year|yr)s?(?:\s*old)?(?:\s+(architectural|3[\s-]?tab|shingles?|tiles?|metal|standing seam|flat|wood shake))?(?:\s*roof)?/i);
+  if (m) return { age: Number(m[1]) + 1, type: roofType(m[2]) || roofType(typeRe.exec(raw)?.[0]) };
+  m = raw.match(new RegExp(`(\\d{1,2})\\s*\\+\\s*(?:year|yr)s?(?:\\s*old)?\\s*(${ROOF_WORD})?(?:\\s*roof)?`, "i"));
+  if (m) return { age: Number(m[1]) + 1, type: roofType(m[2]) || roofType(typeRe.exec(raw)?.[0]) };
+  m = raw.match(new RegExp(`(\\d{1,2})\\s*(?:year|yr)s?(?:\\s*old)?\\s*(${ROOF_WORD})(?:\\s*roof)?`, "i"));
+  if (m) return { age: Number(m[1]), type: roofType(m[2]) };
   m = raw.match(/(\d{1,2})[-\s]*(?:year|yr)s?[-\s]*old\s*roof/i);
   if (m) return { age: Number(m[1]), type: null };
   m = raw.match(/roof(?:\s+\w+){0,4}?\s*(?:is|of|age)?\s*(\d{1,2})\s*(?:year|yr)/i);
@@ -304,6 +323,8 @@ function matchRoof(raw) {
     const type = typeRe.exec(raw);
     return { age: Number(m[1]), type: type ? roofType(type[1]) : null };
   }
+  m = raw.match(/(?:over|older than|more than)\s*(\d{1,2})\b/i);
+  if (m && typeRe.test(raw)) return { age: Number(m[1]) + 1, type: roofType(typeRe.exec(raw)[0]) };
   return null;
 }
 
@@ -315,7 +336,7 @@ function roofType(word) {
   if (w.includes("wood")) return "wood";
   if (w.includes("shingle")) return "shingle";
   if (w.includes("tile")) return "tile";
-  if (w.includes("metal")) return "metal";
+  if (w.includes("metal") || w.includes("standing")) return "metal";
   if (w.includes("flat")) return "flat";
   return null;
 }

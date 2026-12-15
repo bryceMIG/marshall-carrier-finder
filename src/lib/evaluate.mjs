@@ -127,7 +127,7 @@ function judgeFact(key, input, live, drafts) {
   if (key === "coverageA") return judgeCov(input, live, drafts);
   if (key === "hazards" || key === "pool" || key === "trampoline" || key === "dog") return judgeHazards(input, live, drafts);
   if (key === "panel") return judgeList(input.panel, "panel_excluded", "They will not take this electrical panel.", "The guide does not say about this electrical panel.", live, drafts);
-  if (key === "plumbing") return judgeList(input.plumbing, "plumbing_excluded", "They will not take these pipes.", "The guide does not say about these pipes.", live, drafts);
+  if (key === "plumbing") return judgePlumbing(input, live, drafts);
   if (key === "yearBuilt") return judgeYear(input, live, drafts);
   if (key === "claims") return judgeClaims(input, live, drafts);
   return null;
@@ -176,14 +176,28 @@ function pickRoof(rules, type, age) {
 
 function judgeWater(input, live, drafts) {
   const age = input.waterHeaterAge;
-  const rule = [...live, ...drafts].find((r) => r.conditions.max_water_heater_age != null || r.conditions.water_heater_refer_over != null);
+  const rules = [...live, ...drafts].filter((r) => r.conditions.max_water_heater_age != null || r.conditions.water_heater_refer_over != null);
+  if (!rules.length) return reason("silent", "water", "The guide does not say about the water heater age.", null);
+  const hard = rules
+    .filter((r) => r.status === "live" && r.conditions.max_water_heater_age != null)
+    .sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")) || Number(a.conditions.max_water_heater_age) - Number(b.conditions.max_water_heater_age));
+  if (hard.length) {
+    const rule = hard[0];
+    const max = Number(rule.conditions.max_water_heater_age);
+    if (age > max) {
+      return reason("fail", "water", `The water heater must be ${max} years old or less. This one is ${age}.`, rule);
+    }
+    return reason("pass", "water", `The water heater is ${age} years old. That fits this rule.`, rule);
+  }
+  const refer = rules
+    .filter((r) => r.conditions.water_heater_refer_over != null || r.conditions.max_water_heater_age != null)
+    .sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")));
+  const rule = refer[0];
   if (!rule) return reason("silent", "water", "The guide does not say about the water heater age.", null);
   const liveRule = rule.status === "live";
-  if (rule.conditions.max_water_heater_age != null && age > Number(rule.conditions.max_water_heater_age)) {
-    return reason(liveRule ? "fail" : "soft", "water", `The water heater must be ${rule.conditions.max_water_heater_age} years old or less. This one is ${age}.`, rule);
-  }
-  if (rule.conditions.water_heater_refer_over != null && age > Number(rule.conditions.water_heater_refer_over)) {
-    return reason("soft", "water", `Ask them first. The water heater is ${age}. They want one ${rule.conditions.water_heater_refer_over} years old or less.`, rule);
+  const max = Number(rule.conditions.water_heater_refer_over);
+  if (age > max) {
+    return reason("soft", "water", `Ask them first. The water heater is ${age}. They want one ${max} years old or less.`, rule);
   }
   return reason(liveRule ? "pass" : "soft", "water", `The water heater is ${age} years old. That fits this rule.`, rule);
 }
@@ -325,6 +339,18 @@ function judgeHazards(input, live, drafts) {
   }
   if (!hazards.size) return null;
   return reason("silent", "hazard", "The guide does not say about this hazard.", null);
+}
+
+function judgePlumbing(input, live, drafts) {
+  const value = input.plumbing;
+  const rules = [...live, ...drafts].filter((r) => (r.conditions.plumbing_allowed || []).includes(value) || (r.conditions.plumbing_excluded || []).includes(value));
+  const allowed = rules.filter((r) => r.status === "live" && (r.conditions.plumbing_allowed || []).includes(value));
+  const excluded = rules.filter((r) => r.status === "live" && (r.conditions.plumbing_excluded || []).includes(value));
+  const ranked = [...allowed, ...excluded].sort((a, b) => String(b.sourceDate || "").localeCompare(String(a.sourceDate || "")));
+  const rule = ranked[0];
+  if (rule && (rule.conditions.plumbing_allowed || []).includes(value)) return reason("pass", "plumbing", rule.text, rule);
+  if (rule) return reason("fail", "plumbing", rule.text, rule);
+  return reason("silent", "plumbing", "The guide does not say about these pipes.", null);
 }
 
 function judgeList(value, key, noSentence, silentSentence, live, drafts) {
@@ -522,6 +548,7 @@ const FIELD_KEYS = [
   "occupancy_allowed",
   "wiring_excluded",
   "plumbing_excluded",
+  "plumbing_allowed",
   "panel_excluded",
   "hazards_excluded",
   "max_prior_claims",
@@ -652,7 +679,7 @@ function docsFrom(rules) {
 export function summarizeGroups(result, input) {
   const banner = [];
   if (input.roofAge != null && input.asked?.roofType && !input.roofTypeKnown) {
-    banner.push(`${STRINGS.roofTypePrompt} ${STRINGS.roofTypeMore}`);
+    banner.push(STRINGS.roofTip);
   }
   return banner;
 }

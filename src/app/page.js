@@ -58,7 +58,7 @@ export default async function FindPage({ searchParams }) {
         <h2 id="ask-heading">{STRINGS.quickAsk}</h2>
         <label>
           <span className="help">{STRINGS.quickHelp}</span>
-          <textarea name="q" defaultValue={question} placeholder="who takes a tesla roof" aria-labelledby="ask-heading" />
+          <textarea className="ask-box" name="q" defaultValue={question} placeholder="who takes a tesla roof" aria-labelledby="ask-heading" />
         </label>
         <button type="submit">{STRINGS.findButton}</button>
         <details className="more" open={boxFacts ? true : undefined}>

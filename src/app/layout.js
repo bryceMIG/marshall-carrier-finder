@@ -21,8 +21,6 @@ export default async function RootLayout({ children }) {
           <h1><a href="/">{APP_NAME}</a></h1>
           <p>{STRINGS.subtitle}</p>
           <nav>
-            <a href="/">{STRINGS.find}</a>
-            <a href="/ask">{STRINGS.ask}</a>
             {admin ? <a href="/carriers">{STRINGS.carriers}</a> : null}
             {admin ? <a href="/grid">{STRINGS.grid}</a> : null}
             <a href="/admin">{STRINGS.admin}</a>

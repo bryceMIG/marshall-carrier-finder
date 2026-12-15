@@ -82,7 +82,8 @@ input, select, textarea {
   width: 100%;
 }
 
-textarea { min-height: 7rem; }
+textarea { min-height: 9rem; font-size: 1.15rem; }
+textarea.ask-box { min-height: 11rem; font-size: 1.45rem; }
 
 button, .big, a.big {
   min-height: 56px;

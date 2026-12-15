@@ -535,9 +535,168 @@ async function importCitizensManual() {
   console.log("seed: citizens 2024 manual", manual.pages.length, "pages,", needs, "need a check,", ruleRows.length, "rules");
 }
 
+async function refreshWaterHeaterRules() {
+  await sql("delete from rules where id like 'whg%'");
+  const pages = await sql(
+    `select p.page, p.text, p.needs_check, g.id as guide_id, g.lines, g.plain_title, g.version_date,
+            g.drive_link, g.confidence, g.source_kind, g.is_latest, g.carrier_id
+     from guide_pages p
+     join guides g on g.id = p.guide_id
+     join carriers c on c.id = g.carrier_id
+     where c.active = true and c.excluded = false
+       and p.needs_check = false
+       and p.text ~* 'water heater'`,
+  );
+  const ruleRows = [];
+  for (const page of pages) {
+    const lines = Array.isArray(page.lines) ? page.lines : [];
+    const extracted = extractPageRules({
+      text: String(page.text || ""),
+      needsCheck: false,
+      confidence: page.confidence || "MEDIUM",
+      guideId: page.guide_id,
+      page: page.page,
+      lines: lines.length ? lines : ["HO3"],
+      sourceKind: page.source_kind || "guide",
+      sourceLabel: page.plain_title || "the guide",
+      sourceUrl: safeHref(page.drive_link) || "",
+      sourceDate: page.version_date || "",
+      sender: "",
+      subject: "",
+      isLatest: true,
+    });
+    let n = 0;
+    for (const rule of extracted) {
+      if (!rule.conditions?.max_water_heater_age && rule.conditions?.water_heater_refer_over == null) continue;
+      if (rule.status !== "live") continue;
+      if (looksLikeCredential(rule.text) || looksLikeCredential(rule.quote)) continue;
+      n += 1;
+      const id = `whg${page.guide_id}p${page.page}${rule.line}n${n}`;
+      const have = await sql(
+        "select id from rules where id = $1 or (carrier_id = $2 and line = $3 and page = $4 and guide_id = $5 and status = 'live' and conditions = $6::jsonb)",
+        [id, page.carrier_id, rule.line, page.page, page.guide_id, JSON.stringify(rule.conditions)],
+      );
+      if (have[0]) continue;
+      ruleRows.push([
+        id,
+        page.carrier_id,
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(rule.conditions),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        rule.sourceLabel,
+        page.guide_id,
+        page.page,
+        rule.sourceUrl || "",
+        page.version_date || null,
+        "",
+        "",
+        (rule.quote || "").slice(0, 800),
+        rule.confidence || "MEDIUM",
+        "live",
+        false,
+        asDate(page.version_date),
+        "guide extract",
+      ]);
+    }
+  }
+  if (!ruleRows.length) return;
+  await insertChunk(
+    "rules",
+    ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"],
+    ruleRows,
+  );
+  console.log("seed: water heater rules", ruleRows.length);
+}
+
+async function refreshCitedRules() {
+  await sql("delete from rules where id like 'pbg%' or id like 'rfg%'");
+  const pages = await sql(
+    `select p.page, p.text, g.id as guide_id, g.lines, g.plain_title, g.version_date,
+            g.drive_link, g.confidence, g.source_kind, g.carrier_id
+     from guide_pages p
+     join guides g on g.id = p.guide_id
+     join carriers c on c.id = g.carrier_id
+     where c.active = true and c.excluded = false and p.needs_check = false
+       and (p.text ~* 'polybutylene|polybut|cast iron|galvanized' or (p.text ~* 'metal|shingle|tile' and p.text ~* 'year'))`,
+  );
+  const ruleRows = [];
+  for (const page of pages) {
+    const lines = Array.isArray(page.lines) ? page.lines : [];
+    const extracted = extractPageRules({
+      text: String(page.text || ""),
+      needsCheck: false,
+      confidence: page.confidence || "MEDIUM",
+      guideId: page.guide_id,
+      page: page.page,
+      lines: lines.length ? lines : ["HO3"],
+      sourceKind: page.source_kind || "guide",
+      sourceLabel: page.plain_title || "the guide",
+      sourceUrl: safeHref(page.drive_link) || "",
+      sourceDate: page.version_date || "",
+      sender: "",
+      subject: "",
+      isLatest: true,
+    });
+    let n = 0;
+    for (const rule of extracted) {
+      const cond = rule.conditions || {};
+      const plumbing = cond.plumbing_allowed || cond.plumbing_excluded;
+      const roof = cond.max_roof_age;
+      if (!plumbing && !roof) continue;
+      if (rule.status !== "live") continue;
+      if (/solar|photovoltaic/i.test(rule.quote || "")) continue;
+      if (roof && Object.values(roof).some((age) => Number(age) < 5)) continue;
+      if (looksLikeCredential(rule.text) || looksLikeCredential(rule.quote)) continue;
+      n += 1;
+      const prefix = plumbing ? "pbg" : "rfg";
+      const id = `${prefix}${page.guide_id}p${page.page}${rule.line}n${n}`;
+      const have = await sql(
+        "select id from rules where id = $1 or (carrier_id = $2 and line = $3 and page = $4 and guide_id = $5 and status = 'live' and conditions = $6::jsonb)",
+        [id, page.carrier_id, rule.line, page.page, page.guide_id, JSON.stringify(cond)],
+      );
+      if (have[0]) continue;
+      ruleRows.push([
+        id,
+        page.carrier_id,
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(cond),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        rule.sourceLabel,
+        page.guide_id,
+        page.page,
+        rule.sourceUrl || "",
+        page.version_date || null,
+        "",
+        "",
+        (rule.quote || "").slice(0, 800),
+        rule.confidence || "MEDIUM",
+        "live",
+        false,
+        asDate(page.version_date),
+        "guide extract",
+      ]);
+    }
+  }
+  if (!ruleRows.length) return;
+  await insertChunk(
+    "rules",
+    ["id", "carrier_id", "line", "rule_type", "text", "conditions", "hard", "source_kind", "source_label", "guide_id", "page", "source_url", "source_date", "source_sender", "source_subject", "quote", "confidence", "status", "verify_flag", "last_verified", "verified_by"],
+    ruleRows,
+  );
+  console.log("seed: cited rules", ruleRows.length);
+}
+
 async function main() {
   await unhideCitizens();
   await importCitizensManual();
+  await refreshWaterHeaterRules();
+  await refreshCitedRules();
   const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
   if (existing[0]?.v === VERSION) {
     console.log("seed: already loaded", VERSION);

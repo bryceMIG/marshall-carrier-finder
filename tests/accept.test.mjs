@@ -467,6 +467,31 @@ test("insolvent carriers stay in the library but not in answers", async () => {
   assert.equal(lloyds[0].active, false);
 });
 
+test("free-text questions use cited guide rules", async () => {
+  const poly = await answerQuestion("who takes poly piping?", { liveOnly: true });
+  for (const name of ["Security First", "Viceroy", "Monarch National"]) {
+    const card = poly.groups.yes.find((carrier) => carrier.name === name);
+    assert.ok(card, `${name} should be yes for poly pipe`);
+    assert.match(card.reasons.map((row) => row.from).join(" "), /page \d+/);
+  }
+  const metal = await answerQuestion("who takes over 40 year metal", { liveOnly: true });
+  const tailrow = metal.groups.no.find((carrier) => carrier.name === "Tailrow");
+  assert.match(tailrow.reasons[0].from, /October 1, 2026, page 1/);
+  assert.match(tailrow.reasons[0].sentence, /40 years old/);
+  const edison = metal.groups.no.find((carrier) => carrier.name === "Edison");
+  assert.match(edison.reasons[0].from, /October 22, 2025, page 12/);
+  assert.match(edison.reasons[0].sentence, /30 years old/);
+  assert.equal(metal.groups.yes.some((carrier) => carrier.name === "Florida Peninsula"), false);
+  assert.equal(metal.groups.maybe.some((carrier) => carrier.name === "Florida Peninsula"), true);
+  const both = await answerQuestion("who will take a 16 year old shingle roof with a 16 year old water heater?", { liveOnly: true });
+  assert.equal(both.groups.yes.length, 0);
+  const citizens = both.groups.maybe.find((carrier) => carrier.name === "Citizens");
+  assert.match(citizens.reasons.map((row) => `${row.sentence} ${row.from}`).join(" "), /March 4, 2024, page 24/);
+  assert.match(citizens.reasons.map((row) => row.sentence).join(" "), /water heater/);
+  const hint = await answerQuestion("who takes a 16 year old roof", { liveOnly: true });
+  assert.match(hint.banner.join(" "), /Tip: add the roof type/);
+});
+
 test.after(async () => {
   await closeDb();
 });

@@ -99,6 +99,16 @@ test("multi-fact questions parse every fact", () => {
   assert.ok(main.factKeys.includes("waterHeater"));
   assert.ok(main.factKeys.includes("prior"));
 
+  const overMetal = parseFacts("who takes over 40 year metal");
+  assert.equal(overMetal.input.roofAge, 41);
+  assert.equal(overMetal.input.roofType, "metal");
+  assert.equal(overMetal.input.line, "HO3");
+  const poly = parseFacts("who takes poly piping?");
+  assert.equal(poly.input.plumbing, "polybutylene");
+  assert.equal(parseFacts("who takes polybutylene?").input.plumbing, "polybutylene");
+  assert.equal(parseFacts("quest pipe").input.plumbing, "polybutylene");
+  assert.equal(parseFacts("standing seam roof over 40").input.roofType, "metal");
+
   const hyphenRoof = parseFacts("16-year-old shingle roof in Broward, HO3");
   assert.equal(hyphenRoof.input.roofAge, 16);
   assert.equal(hyphenRoof.input.roofType, "shingle");
