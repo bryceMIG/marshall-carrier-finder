@@ -6,11 +6,11 @@ export const ADMINS = new Set([
   "sm@marshallig.com",
 ]);
 
-export function isMarshallEmail(email) {
-  const e = String(email || "").trim().toLowerCase();
-  const at = e.lastIndexOf("@");
-  if (at < 1) return false;
-  return e.slice(at + 1) === "marshallig.com";
+/** Invented local preview. A published sign-in never sets simulated, so this email cannot get in there. */
+const LOCAL_PREVIEW = "dev.viewer@marshallig.com";
+
+export function isAllowedStaff(email) {
+  return ADMINS.has(String(email || "").trim().toLowerCase());
 }
 
 export function gateDecision(identity) {
@@ -21,14 +21,15 @@ export function gateDecision(identity) {
     return { ok: false, reason: "no_email" };
   }
   const email = String(identity.email || "").trim().toLowerCase();
-  if (!isMarshallEmail(email)) {
-    return { ok: false, reason: "domain" };
+  const localPreview = identity.simulated === true && email === LOCAL_PREVIEW;
+  if (!isAllowedStaff(email) && !localPreview) {
+    return { ok: false, reason: "allow" };
   }
   return {
     ok: true,
     viewer: {
       email,
-      role: ADMINS.has(email) ? "admin" : "agent",
+      role: "admin",
       name: identity.name || "Agent",
       sub: identity.sub || "",
       stage: identity.stage === "preview" ? "preview" : "production",

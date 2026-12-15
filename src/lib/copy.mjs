@@ -34,7 +34,7 @@ export const STRINGS = {
   footer: "For our office only. Always check with the carrier before you sell the policy.",
   staffTitle: "Marshall staff only",
   staffBody:
-    "This site is for people who work at Marshall. Sign in with your work email. It must end with @marshallig.com.",
+    "Only Bryce, Jay, and Dan may open this. Sign in with your work email.",
   sureGuide: "Sure: from the carrier's guide",
   sureOffice: "Sure: from an office rule",
   sureEmail: "Sure: from the company's email",

@@ -7,30 +7,36 @@ import { judgeAll } from "../src/lib/evaluate.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine } from "../src/lib/format.mjs";
-import { gateDecision, isMarshallEmail, staffResponse } from "../src/lib/gate.mjs";
+import { gateDecision, isAllowedStaff, staffResponse } from "../src/lib/gate.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
 const FACTS = "this house has a 16 year old roof, 21 year old water heater and no prior coverage. who will take it?";
 
 test("staff gate rejects anyone outside the office", async () => {
-  assert.equal(isMarshallEmail("bryce@marshallig.com"), true);
-  assert.equal(isMarshallEmail("Bryce@Marshallig.com"), true);
-  assert.equal(isMarshallEmail("agent@marshallig.com"), true);
-  assert.equal(isMarshallEmail("a@gmail.com"), false);
-  assert.equal(isMarshallEmail("a@marshallig.com.evil.com"), false);
-  assert.equal(isMarshallEmail(""), false);
-  assert.equal(isMarshallEmail("marshallig.com"), false);
+  assert.equal(isAllowedStaff("bryce@marshallig.com"), true);
+  assert.equal(isAllowedStaff("Bryce@Marshallig.com"), true);
+  assert.equal(isAllowedStaff("jay@marshallig.com"), true);
+  assert.equal(isAllowedStaff("sm@marshallig.com"), true);
+  assert.equal(isAllowedStaff("agent@marshallig.com"), false);
+  assert.equal(isAllowedStaff("a@gmail.com"), false);
+  assert.equal(isAllowedStaff("a@marshallig.com.evil.com"), false);
+  assert.equal(isAllowedStaff(""), false);
+  assert.equal(isAllowedStaff("marshallig.com"), false);
   assert.equal(gateDecision({ verified: true, email: "a@gmail.com", kind: "person" }).ok, false);
+  assert.equal(gateDecision({ verified: true, email: "agent@marshallig.com", kind: "person" }).ok, false);
   assert.equal(gateDecision({ verified: true, email: "", kind: "person" }).ok, false);
   assert.equal(gateDecision({ verified: false, email: "bryce@marshallig.com", kind: "person" }).ok, false);
   assert.equal(gateDecision({ verified: true, email: "", kind: "key" }).ok, false);
   assert.equal(gateDecision({ verified: true, email: "bryce@marshallig.com", kind: "person" }).viewer.role, "admin");
   assert.equal(gateDecision({ verified: true, email: "jay@marshallig.com", kind: "person" }).viewer.role, "admin");
   assert.equal(gateDecision({ verified: true, email: "sm@marshallig.com", kind: "person" }).viewer.role, "admin");
-  assert.equal(gateDecision({ verified: true, email: "agent@marshallig.com", kind: "person" }).viewer.role, "agent");
+  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person", simulated: true }).viewer.role, "admin");
+  assert.equal(gateDecision({ verified: true, email: "dev.viewer@marshallig.com", kind: "person" }).ok, false);
   const response = staffResponse();
+  const body = await response.text();
   assert.equal(response.status, 403);
-  assert.match(await response.text(), /Marshall staff only/);
+  assert.match(body, /Marshall staff only/);
+  assert.match(body, /Only Bryce, Jay, and Dan/);
 });
 
 test("multi-fact questions parse every fact", () => {
