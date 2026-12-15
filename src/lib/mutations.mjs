@@ -1,6 +1,6 @@
 import { clearEngineCache } from "./engine.mjs";
 import { sql } from "./db.mjs";
-import { draftRulesFromPages, linesForGuide, pairWithCurrent, withOlderNote } from "./intake.mjs";
+import { cleanCarrierLines, draftRulesFromPages, findCloseCarrier, linesForGuide, pairWithCurrent, withOlderNote } from "./intake.mjs";
 import { pagesFromPdf } from "./pdf-text.mjs";
 import { looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
 
@@ -118,11 +118,6 @@ export async function addGuide(viewer, input) {
   if (viewer.role !== "admin") return { error: "admin" };
   const date = String(input.date || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "date" };
-  const carrierId = Number(input.carrierId);
-  if (!Number.isInteger(carrierId)) return { error: "carrier" };
-  const carriers = await sql("select id, name, excluded from carriers where id = $1", [carrierId]);
-  const carrier = carriers[0];
-  if (!carrier || carrier.excluded) return { error: "carrier" };
   const fileBytes = input.fileBytes && input.fileBytes.length ? input.fileBytes : null;
   if (fileBytes && fileBytes.length > MAX_PDF) return { error: "big" };
   const sender = String(input.sender || "").trim().slice(0, 200);
@@ -147,8 +142,25 @@ export async function addGuide(viewer, input) {
     return { error: "file" };
   }
   if (pages.some((page) => looksLikeCredential(page.text))) return { error: "secret" };
+  const picked = String(input.carrierId || "").trim();
+  let carrier;
+  let carrierId;
+  let lineOverride = null;
+  if (picked === "new") {
+    const made = await createPendingCarrier(viewer, input.newCarrier || {});
+    if (!made.ok) return made;
+    carrier = made.carrier;
+    carrierId = carrier.id;
+    lineOverride = made.lines;
+  } else {
+    carrierId = Number(picked);
+    if (!Number.isInteger(carrierId)) return { error: "carrier" };
+    const carriers = await sql("select id, name, excluded from carriers where id = $1", [carrierId]);
+    carrier = carriers[0];
+    if (!carrier || carrier.excluded || isHiddenCarrier(carrier.name)) return { error: "carrier" };
+  }
   const blob = pages.map((page) => page.text).join("\n");
-  const lines = linesForGuide(`${subject}\n${blob}`);
+  const lines = lineOverride?.length ? lineOverride : linesForGuide(`${subject}\n${blob}`);
   const title = kind === "pdf" ? fileName.replace(/\.pdf$/i, "") : (subject || "Carrier email");
   const label = kind === "pdf" ? `${carrier.name} guide` : `${carrier.name} email`;
   const readable = pages.filter((page) => page.text.length >= 40).length;
@@ -246,7 +258,42 @@ export async function addGuide(viewer, input) {
     ],
   );
   clearEngineCache();
-  return { ok: true, guideId, rules: rules.length };
+  return { ok: true, guideId, carrierId, rules: rules.length };
+}
+
+async function createPendingCarrier(viewer, input) {
+  const name = String(input.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const note = String(input.note || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+  const lines = cleanCarrierLines(input.lines);
+  if (/\bcitizens?\b/i.test(name) || /\bcitizens?\b/i.test(note)) return { error: "hidden" };
+  if (name.length < 2) return { error: "name" };
+  if (!lines.length) return { error: "lines" };
+  if (looksLikeCredential(name) || looksLikeCredential(note)) return { error: "secret" };
+  const existing = await sql("select name, aliases, excluded from carriers");
+  const close = findCloseCarrier(name, existing.filter((row) => !row.excluded));
+  if (close?.error) return close;
+  let rows;
+  try {
+    rows = await sql(
+      `insert into carriers (name, aliases, type, lines, notes, active, excluded)
+       values ($1, '[]'::jsonb, 'admitted', $2::jsonb, $3, false, false)
+       returning id, name`,
+      [name, JSON.stringify(lines), note],
+    );
+  } catch (error) {
+    if (error.code === "23505" || /unique/i.test(String(error.message || ""))) return { error: "dup", match: name };
+    throw error;
+  }
+  const carrier = rows[0];
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    ["carrier", String(carrier.id), "add", "", JSON.stringify({ name, lines, note }), viewer.email, viewer.sub || ""],
+  );
+  return { ok: true, carrier, lines };
+}
+
+function isHiddenCarrier(name) {
+  return /\bcitizens?\b/i.test(String(name || ""));
 }
 
 export async function approveGuide(viewer, guideId) {
@@ -290,6 +337,7 @@ export async function approveGuide(viewer, guideId) {
     "update guides set approved_by = $1, approved_at = now(), is_latest = true where id = $2",
     [viewer.email, id],
   );
+  await sql("update carriers set active = true where id = $1", [guide.carrier_id]);
   await sql(
     "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
     [

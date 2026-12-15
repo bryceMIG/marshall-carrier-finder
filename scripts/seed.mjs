@@ -186,7 +186,8 @@ async function loadKeptGuides() {
       `select g.id, g.line_raw, g.lines, g.title, g.plain_title, g.version_date, g.drive_link, g.source_kind,
         g.parse_status, g.n_pages, g.n_needs_check, g.confidence, g.is_latest, g.stale, g.notes, g.folder_link,
         g.sender, g.subject, g.added_by, g.added_at, g.approved_by, g.approved_at, g.file_name, g.file_bytes,
-        c.name as carrier_name
+        c.name as carrier_name, c.lines as carrier_lines, c.notes as carrier_notes, c.active as carrier_active,
+        c.type as carrier_type, c.aliases as carrier_aliases
        from guides g join carriers c on c.id = g.carrier_id
        where coalesce(g.added_by, '') <> ''`,
     );
@@ -209,10 +210,34 @@ async function loadKeptGuides() {
 async function restoreKeptGuides(kept, idByName) {
   if (!kept?.length) return;
   for (const item of kept) {
-    const carrierId = idByName.get(item.guide.carrier_name);
+    let carrierId = idByName.get(item.guide.carrier_name);
     if (!carrierId) {
-      console.log("seed: could not keep guide for", item.guide.carrier_name);
-      continue;
+      if (isHiddenName(item.guide.carrier_name)) {
+        console.log("seed: skipped a hidden added guide");
+        continue;
+      }
+      const found = await sql("select id from carriers where name = $1", [item.guide.carrier_name]);
+      if (found[0]) {
+        carrierId = found[0].id;
+      } else {
+        const lines = typeof item.guide.carrier_lines === "string" ? item.guide.carrier_lines : JSON.stringify(item.guide.carrier_lines || []);
+        const aliases = typeof item.guide.carrier_aliases === "string" ? item.guide.carrier_aliases : JSON.stringify(item.guide.carrier_aliases || []);
+        const made = await sql(
+          `insert into carriers (name, aliases, type, lines, notes, active, excluded)
+           values ($1, $2::jsonb, $3, $4::jsonb, $5, $6, false)
+           returning id`,
+          [
+            item.guide.carrier_name,
+            aliases,
+            item.guide.carrier_type || "admitted",
+            lines,
+            item.guide.carrier_notes || "",
+            item.guide.carrier_active !== false,
+          ],
+        );
+        carrierId = made[0].id;
+      }
+      idByName.set(item.guide.carrier_name, carrierId);
     }
     const taken = await sql("select id from guides where id = $1", [item.guide.id]);
     let guideId = item.guide.id;

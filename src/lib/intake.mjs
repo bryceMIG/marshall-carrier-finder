@@ -1,5 +1,10 @@
+import { LINE_CHOICES, MORE_LINES } from "./copy.mjs";
 import { extractPageRules, linesFromRaw } from "./extract.mjs";
-import { looksLikeCredential, plainDate } from "./format.mjs";
+import { isHiddenName, looksLikeCredential, plainDate } from "./format.mjs";
+
+export const CARRIER_LINES = [...LINE_CHOICES, ...MORE_LINES].map((line) => line.id);
+
+const NAME_DROP = new Set(["the", "and", "of", "insurance", "ins", "company", "co", "inc", "llc", "corp"]);
 
 const FIELD_KEYS = [
   "max_roof_age",
@@ -46,6 +51,83 @@ export function withOlderNote(text, old) {
   const note = `An older guide from ${when} said: ${said} We use the newer one.`;
   if (String(text).includes("We use the newer one.")) return text;
   return `${text} ${note}`.trim();
+}
+
+export function cleanCarrierLines(lines) {
+  const allow = new Set(CARRIER_LINES);
+  const out = [];
+  for (const line of lines || []) {
+    const id = String(line || "").trim();
+    if (allow.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+export function nameKey(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(/\s+/)
+    .filter((word) => word && !NAME_DROP.has(word))
+    .join(" ");
+}
+
+export function findCloseCarrier(name, carriers) {
+  if (/\bcitizens?\b/i.test(String(name || "")) || isHiddenName(name)) return { error: "hidden" };
+  const key = nameKey(name);
+  if (key.length < 2) return { error: "name" };
+  const hits = [];
+  for (const carrier of carriers || []) {
+    const labels = [carrier.name, ...(listOf(carrier.aliases))];
+    for (const label of labels) {
+      if (!label || isHiddenName(label) || /\bcitizens?\b/i.test(label)) continue;
+      if (namesClose(key, nameKey(label))) hits.push(carrier.name);
+    }
+  }
+  if (!hits.length) return null;
+  hits.sort((a, b) => a.localeCompare(b));
+  if (isHiddenName(hits[0])) return { error: "hidden" };
+  return { error: "dup", match: hits[0] };
+}
+
+function listOf(value) {
+  if (Array.isArray(value)) return value;
+  if (value == null || value === "") return [];
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function namesClose(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const left = a.split(" ").filter((word) => word.length >= 4);
+  const right = b.split(" ").filter((word) => word.length >= 4);
+  if (left.length && left.every((word) => right.includes(word))) return true;
+  if (right.length && right.every((word) => left.includes(word))) return true;
+  if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 2 && editDistance(a, b) <= 2) return true;
+  return false;
+}
+
+function editDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const next = a[i - 1] === b[j - 1] ? prev : Math.min(prev, row[j - 1], row[j]) + 1;
+      prev = row[j];
+      row[j] = next;
+    }
+  }
+  return row[b.length];
 }
 
 export function linesForGuide(blob) {

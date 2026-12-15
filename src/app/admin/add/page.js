@@ -1,4 +1,4 @@
-import { STRINGS } from "../../../lib/copy.mjs";
+import { LINE_CHOICES, MORE_LINES, STRINGS } from "../../../lib/copy.mjs";
 import { currentViewer } from "../../../lib/auth.mjs";
 import { sql } from "../../../lib/db.mjs";
 import { pairWithCurrent } from "../../../lib/intake.mjs";
@@ -12,6 +12,9 @@ const ERRORS = {
   carrier: STRINGS.addNeedCarrier,
   file: STRINGS.addNeedFile,
   sender: STRINGS.addNeedSender,
+  name: STRINGS.addNeedName,
+  lines: STRINGS.addNeedLines,
+  hidden: STRINGS.addHidden,
   secret: STRINGS.addSecret,
   read: STRINGS.addReadFail,
   admin: STRINGS.adminOnly,
@@ -26,23 +29,52 @@ export default async function AddGuidePage({ searchParams }) {
   const sp = await searchParams;
   const guideId = Number(sp.guide || 0);
   const carriers = await sql(
-    "select id, name from carriers where excluded = false and active = true order by name",
+    "select id, name, active from carriers where excluded = false order by name",
   );
+  const named = carriers.find((carrier) => carrier.name === String(sp.match || ""));
+  const lineChoices = [...LINE_CHOICES, ...MORE_LINES];
   return (
     <>
       <h2>{STRINGS.addGuide}</h2>
       <p>{STRINGS.addLead}</p>
-      {ERRORS[sp.error] ? <p className="note">{ERRORS[sp.error]}</p> : null}
+      {sp.error === "dup" ? (
+        <p className="note">{STRINGS.addDupBefore} {named ? named.name : "one we have"}. {STRINGS.addDupAfter}</p>
+      ) : null}
+      {sp.error !== "dup" && ERRORS[sp.error] ? <p className="note">{ERRORS[sp.error]}</p> : null}
       <form className="stack" action="/api/admin/guide-add" method="post" encType="multipart/form-data">
         <h3>{STRINGS.addStep1}</h3>
         <label>
           Company
           <select name="carrierId" defaultValue="">
             <option value="">Pick one</option>
+            <option value="new">{STRINGS.addNewCarrier}</option>
             {carriers.map((carrier) => (
-              <option key={carrier.id} value={carrier.id}>{carrier.name}</option>
+              <option key={carrier.id} value={carrier.id}>
+                {carrier.name}{carrier.active ? "" : " (not in search yet)"}
+              </option>
             ))}
           </select>
+        </label>
+        <p className="help">{STRINGS.addNewHelp}</p>
+        <label>
+          {STRINGS.addNewName}
+          <input name="newName" />
+        </label>
+        <fieldset className="stack">
+          <legend>{STRINGS.addNewLines}</legend>
+          <div className="choices">
+            {lineChoices.map((line) => (
+              <label className="choice" key={line.id}>
+                <input type="checkbox" name="lines" value={line.id} />
+                <span>{line.label}</span>
+                <small>{line.help}</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          {STRINGS.addNewNote}
+          <textarea name="note" />
         </label>
         <h3>{STRINGS.addStep2}</h3>
         <label>
@@ -76,7 +108,7 @@ export default async function AddGuidePage({ searchParams }) {
 
 async function Review({ guideId }) {
   const guides = await sql(
-    `select g.id, g.plain_title, g.version_date, g.sender, g.added_by, g.approved_by, g.approved_at, c.name
+    `select g.id, g.plain_title, g.version_date, g.sender, g.added_by, g.approved_by, g.approved_at, c.name, c.active, c.notes
      from guides g join carriers c on c.id = g.carrier_id
      where g.id = $1 and c.excluded = false`,
     [guideId],
@@ -96,6 +128,8 @@ async function Review({ guideId }) {
       <h3>{guide.name}</h3>
       <p>{guide.plain_title}{guide.version_date ? `, ${plainDate(guide.version_date)}` : ""}.</p>
       {guide.sender ? <p>Email from {scrubText(guide.sender)}.</p> : null}
+      {!guide.active && guide.notes ? <p>{scrubText(guide.notes)}</p> : null}
+      {!guide.active ? <p className="note">{STRINGS.addNotLive}</p> : null}
       <p>{STRINGS.addWho} {guide.added_by}.</p>
       {guide.approved_by ? (
         <p className="note">{STRINGS.addApproved} {STRINGS.addOkBy} {guide.approved_by}.</p>

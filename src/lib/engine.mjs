@@ -291,7 +291,7 @@ async function retrieve(question) {
        from guide_pages p
        join guides g on g.id = p.guide_id
        join carriers c on c.id = g.carrier_id
-       where c.excluded = false and p.needs_check = false
+       where c.excluded = false and c.active = true and p.needs_check = false
          and p.tsv @@ plainto_tsquery('simple', $1)
        limit 40`,
       [terms.join(" ")],
@@ -305,7 +305,7 @@ async function retrieve(question) {
        from guide_pages p
        join guides g on g.id = p.guide_id
        join carriers c on c.id = g.carrier_id
-       where c.excluded = false and p.needs_check = false
+       where c.excluded = false and c.active = true and p.needs_check = false
          and p.text ilike $1
        limit 40`,
       ["%" + terms[0] + "%"],
@@ -338,7 +338,7 @@ async function answerSolarRoof() {
      from guide_pages p
      join guides g on g.id = p.guide_id
      join carriers c on c.id = g.carrier_id
-     where c.excluded = false
+     where c.excluded = false and c.active = true
        and (p.text ilike $1 or p.text ilike $2 or p.text ilike $3 or p.text ilike $4 or p.text ilike $5)`,
     ["%tesla%", "%telsa%", "%solar roof%", "%solar shingle%", "%solar tile%"],
   );

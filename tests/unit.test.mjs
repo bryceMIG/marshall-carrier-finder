@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
 import { judgeAll } from "../src/lib/evaluate.mjs";
-import { pairWithCurrent, withOlderNote } from "../src/lib/intake.mjs";
+import { findCloseCarrier, pairWithCurrent, withOlderNote } from "../src/lib/intake.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine } from "../src/lib/format.mjs";
@@ -410,6 +410,10 @@ test("agents get no upload and only admins can add a guide", () => {
   const home = readFileSync("src/app/page.js", "utf8");
   const ask = readFileSync("src/app/ask/page.js", "utf8");
   assert.match(add, /role !== "admin"/);
+  assert.match(add, /value="new"/);
+  assert.match(add, /addNewCarrier/);
+  assert.doesNotMatch(add, /citizens/i);
+  assert.doesNotMatch(readFileSync("src/lib/copy.mjs", "utf8"), /citizens/i);
   assert.match(add, /addStep1/);
   assert.match(add, /addStep2/);
   assert.match(add, /addStep3/);
@@ -463,6 +467,12 @@ test("agents get no upload and only admins can add a guide", () => {
     "stated",
   );
   assert.equal(held.no.length, 0);
+  const known = [{ name: "Tower Hill", aliases: [] }, { name: "AAA", aliases: ["Aaa"] }];
+  assert.equal(findCloseCarrier("Citizens", known).error, "hidden");
+  assert.equal(findCloseCarrier("Citizens Property Insurance", known).error, "hidden");
+  assert.equal(findCloseCarrier("Tower Hill Insurance", known).match, "Tower Hill");
+  assert.equal(findCloseCarrier("Towerhill", known).error, "dup");
+  assert.equal(findCloseCarrier("Harbor Test Mutual", known), null);
 });
 
 function walk(dir, visit) {

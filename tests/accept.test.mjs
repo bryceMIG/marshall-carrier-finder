@@ -305,6 +305,74 @@ function tinyPdf(sentence) {
   return Buffer.from(out.join(""), "latin1");
 }
 
+test("a new carrier stays out of search until an admin approves its first guide", async () => {
+  const name = "Harbor Test Mutual";
+  const body = "Shingle roofs can be up to 10 years old. Purple porch rule for this home.";
+  const citizensBefore = await sql("select id from carriers where name = 'Citizens'");
+  const base = {
+    carrierId: "new",
+    date: "2026-12-15",
+    sender: "Underwriting Desk",
+    subject: "First guide",
+    body,
+  };
+  const hidden = await addGuide(admin, { ...base, newCarrier: { name: "Citizens", lines: ["HO3"], note: "" } });
+  assert.equal(hidden.error, "hidden");
+  const citizensAfter = await sql("select id from carriers where name = 'Citizens'");
+  assert.equal(citizensAfter.length, citizensBefore.length);
+  const dup = await addGuide(admin, { ...base, newCarrier: { name: "Tower Hill Insurance", lines: ["HO3"], note: "" } });
+  assert.equal(dup.error, "dup");
+  assert.match(dup.match, /Tower Hill/);
+  const agentTry = await addGuide(agent, { ...base, newCarrier: { name, lines: ["HO3"], note: "A small note." } });
+  assert.equal(agentTry.error, "admin");
+  const added = await addGuide(admin, { ...base, newCarrier: { name, lines: ["HO3"], note: "A small note." } });
+  assert.equal(added.ok, true);
+  try {
+    const row = await sql("select active, notes, lines from carriers where id = $1", [added.carrierId]);
+    assert.equal(row[0].active, false);
+    assert.match(JSON.stringify(row[0].notes), /small note/);
+    assert.match(JSON.stringify(row[0].lines), /HO3/);
+    clearEngineCache();
+    const hiddenList = await listCarriers();
+    assert.equal(hiddenList.some((carrier) => carrier.name === name), false);
+    const quiet = await answerQuestion("purple porch rule");
+    assert.doesNotMatch(quiet.text, /Harbor Test Mutual/);
+    const drafts = await sql("select status from rules where guide_id = $1", [added.guideId]);
+    assert.ok(drafts.length > 0);
+    assert.ok(drafts.every((rule) => rule.status === "draft"));
+    const approved = await approveGuide(admin, added.guideId);
+    assert.equal(approved.ok, true);
+    const live = await sql("select active from carriers where id = $1", [added.carrierId]);
+    assert.equal(live[0].active, true);
+    clearEngineCache();
+    const shown = await listCarriers();
+    assert.equal(shown.some((carrier) => carrier.name === name), true);
+    const found = await answerQuestion("purple porch rule");
+    assert.match(found.text, /Harbor Test Mutual/);
+    const rules = await sql("select status from rules where guide_id = $1", [added.guideId]);
+    assert.ok(rules.every((rule) => rule.status === "live"));
+    const audit = await sql(
+      "select action, actor_email from audit_log where entity = 'carrier' and entity_id = $1",
+      [String(added.carrierId)],
+    );
+    assert.equal(audit[0].action, "add");
+    assert.equal(audit[0].actor_email, admin.email);
+  } finally {
+    if (added?.carrierId) {
+      await sql("delete from conflicts where carrier_id = $1", [added.carrierId]);
+      await sql("delete from rules where carrier_id = $1", [added.carrierId]);
+      await sql("delete from guide_pages where guide_id in (select id from guides where carrier_id = $1)", [added.carrierId]);
+      await sql("delete from guides where carrier_id = $1", [added.carrierId]);
+      await sql("delete from audit_log where entity = 'guide' and entity_id = $1", [String(added.guideId)]);
+      await sql("delete from audit_log where entity = 'carrier' and entity_id = $1", [String(added.carrierId)]);
+      await sql("delete from carriers where id = $1 and name = $2", [added.carrierId, name]);
+    }
+    if (!citizensBefore.length) await sql("delete from carriers where name = 'Citizens'");
+    await sql("delete from carriers where name = 'Tower Hill Insurance'");
+    clearEngineCache();
+  }
+});
+
 test.after(async () => {
   await closeDb();
 });
