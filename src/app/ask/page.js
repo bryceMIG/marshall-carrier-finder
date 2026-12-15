@@ -23,6 +23,7 @@ export default async function AskPage({ searchParams }) {
       <form className="stack" method="get">
         <label>
           <span className="help">{STRINGS.factsExample}</span>
+          <span className="help">{STRINGS.askShort}</span>
           <textarea name="q" defaultValue={question} placeholder={STRINGS.askEmpty} aria-labelledby="ask-heading" />
         </label>
         <button type="submit">{STRINGS.askButton}</button>

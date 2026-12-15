@@ -9,7 +9,7 @@ import {
 } from "../lib/copy.mjs";
 import { currentViewer } from "../lib/auth.mjs";
 import { parseFacts, mergeForm } from "../lib/facts.mjs";
-import { carrierNames, runFind } from "../lib/engine.mjs";
+import { answerQuestion, carrierNames, logQuestion, runFind } from "../lib/engine.mjs";
 import Results from "../components/Results.js";
 
 export const dynamic = "force-dynamic";
@@ -19,17 +19,48 @@ export default async function FindPage({ searchParams }) {
   if (!viewer) return null;
   const sp = await searchParams;
   const facts = one(sp.facts);
+  const question = one(sp.q).trim();
   const line = one(sp.line);
-  let result = null;
-  if (line || facts) {
+  const boxFacts = hasBox(sp);
+  let groups = null;
+  let banner = [];
+  let plain = "";
+  let logId = null;
+  if (question && (!boxFacts || isRoofProduct(question))) {
+    const answer = await answerQuestion(question);
+    logId = await logQuestion(viewer, question, answer.text);
+    banner = [...(answer.banner || [])];
+    if (boxFacts) banner.push(STRINGS.questionWins);
+    if (answer.fallback || answer.direct || !(answer.groups.yes.length + answer.groups.maybe.length + answer.groups.no.length)) {
+      plain = answer.text;
+    } else {
+      groups = answer.groups;
+    }
+  } else if (question || boxFacts) {
     const names = await carrierNames();
-    const parsed = parseFacts(facts, names);
-    const merged = mergeForm(parsed, sp);
-    if (merged.input.line) result = await runFind(merged);
+    const parsed = parseFacts(question || facts, names);
+    const merged = mergeForm(parsed, { ...sp, facts: question || facts });
+    if (!merged.input.line) {
+      merged.input.line = "HO3";
+      merged.asked.line = true;
+      banner.push(STRINGS.usedHome);
+    }
+    const result = await runFind(merged);
+    groups = result.groups;
+    banner = [...banner, ...(result.banner || [])];
   }
   return (
     <>
       <form className="stack" method="get">
+        <h2 id="ask-heading">{STRINGS.quickAsk}</h2>
+        <label>
+          <span className="help">{STRINGS.quickHelp}</span>
+          <textarea name="q" defaultValue={question} placeholder="who takes a tesla roof" aria-labelledby="ask-heading" />
+        </label>
+        <button type="submit">{STRINGS.findButton}</button>
+        <details className="more" open={boxFacts ? true : undefined}>
+          <summary>{STRINGS.moreBoxes}</summary>
+          <p className="help">{STRINGS.boxesHelp}</p>
         <h2>{STRINGS.step1}</h2>
         <div className="choices">
           {LINE_CHOICES.map((item) => (
@@ -120,10 +151,29 @@ export default async function FindPage({ searchParams }) {
           <textarea name="facts" defaultValue={facts} />
         </label>
         <button type="submit">{STRINGS.findButton}</button>
+        </details>
       </form>
-      {!result ? <p className="note">{STRINGS.emptyFind}</p> : <Results groups={result.groups} banner={result.banner} />}
+      {!groups && !plain ? <p className="note">{STRINGS.emptyFind}</p> : null}
+      {plain ? <p className="card">{plain}</p> : null}
+      {groups ? <Results groups={groups} banner={banner} /> : null}
+      {logId ? (
+        <form action="/api/helpful" method="post" className="row">
+          <input type="hidden" name="id" value={logId} />
+          <button type="submit" name="helpful" value="yes">{STRINGS.helped}</button>
+          <button type="submit" name="helpful" value="no">{STRINGS.notHelped}</button>
+        </form>
+      ) : null}
     </>
   );
+}
+
+function isRoofProduct(text) {
+  return /\btesla\b|\btelsa\b|\bsolar roofs?\b|\bsolar shingles?\b|\bsolar tiles?\b/i.test(text);
+}
+
+function hasBox(sp) {
+  const keys = ["line", "county", "yearBuilt", "roofType", "roofAge", "coverageA", "occupancy", "construction", "claims", "coastFeet", "pool", "trampoline", "dog", "facts"];
+  return keys.some((key) => one(sp[key]).trim());
 }
 
 function YesNo({ name, label, value }) {

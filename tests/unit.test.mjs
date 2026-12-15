@@ -5,7 +5,7 @@ import test from "node:test";
 import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
 import { judgeAll } from "../src/lib/evaluate.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
-import { parseFacts } from "../src/lib/facts.mjs";
+import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { gateDecision, isMarshallEmail, staffResponse } from "../src/lib/gate.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
@@ -61,6 +61,50 @@ test("multi-fact questions parse every fact", () => {
   assert.equal(wire.input.line, "HO3");
   assert.equal(wire.input.wiring, "single_strand_aluminum");
   assert.equal(wire.input.waterHeaterAge, 20);
+
+  const tesla = parseFacts("who takes a tesla roof");
+  assert.equal(tesla.input.roofProduct, "solar");
+  assert.equal(tesla.intent, "who");
+  assert.deepEqual(tesla.factKeys, ["roofProduct"]);
+});
+
+test("a tesla roof line is a no only when the guide says so", () => {
+  assert.equal(solarRoofVerdict("Solar roof systems (e.g. Tesla roofs) are ineligible."), "no");
+  assert.equal(solarRoofVerdict("No Tesla Solar Roofs, including those with Tesla batteries."), "no");
+  assert.equal(solarRoofVerdict("Solar tiles, shingles or solar roof systems are not eligible."), "no");
+  const monarch = "Ineligible Roof Coverings: See page 36. Integrated roof covering that include Photo-voltaic cells. This includes all Solar Roof Tiles of any manufacture without prior underwriting approval.";
+  assert.equal(solarRoofVerdict(monarch), "maybe");
+  assert.equal(solarRoofVerdict("Coverage for solar panels, solar roofs or solar water heating systems."), null);
+  assert.equal(solarRoofVerdict("Tesla Solar Panels allowed but there was no way to account for them."), null);
+  assert.equal(solarRoofVerdict("Tesla Roadster, All Performance trims"), null);
+  assert.equal(solarRoofVerdict("This includes all Solar Roof Tiles of any manufacture without prior underwriting approval."), "maybe");
+  assert.equal(solarRoofVerdict("acceptable. Tesla Roofs refer to UW."), "maybe");
+  const hits = solarRoofHits("Solar Panels are accepted as long as they are permanently installed.\nacceptable. When completing an RCE, include the solar panels. Solar Shingles (i.e.\nTesla roofs) not eligible");
+  assert.ok(hits.some((hit) => hit.verdict === "no"));
+  assert.equal(hits.some((hit) => hit.verdict === "yes"), false);
+});
+
+test("years of roof life left are not a roof age limit", () => {
+  const life = extractPageRules({
+    text: "Roofs with more than 1 layer of shingles, patched roofing or less than 5 years remaining life",
+    needsCheck: false,
+    confidence: "HIGH",
+    lines: ["HO3"],
+    sourceKind: "guide",
+    sourceDate: "2026-10-01",
+    isLatest: true,
+  });
+  assert.equal(life.some((rule) => rule.conditions.max_roof_age), false);
+  const age = extractPageRules({
+    text: "Shingles: 20 years or less",
+    needsCheck: false,
+    confidence: "HIGH",
+    lines: ["HO3"],
+    sourceKind: "guide",
+    sourceDate: "2026-10-01",
+    isLatest: true,
+  });
+  assert.ok(age.some((rule) => rule.conditions.max_roof_age?.shingle === 20));
 });
 
 test("guide lines become rules only when the line is clear", () => {
@@ -244,6 +288,13 @@ test("screen words stay easy to read", () => {
   assert.ok(ui != null && ui <= 6, `ui grade ${ui}`);
   assert.ok(answers != null && answers <= 6, `answer grade ${answers}`);
   assert.equal(STRINGS.fallback, "Not in our guides. Verify with the carrier's underwriter.");
+});
+
+test("the home page can take one question and no box is required", () => {
+  const page = readFileSync("src/app/page.js", "utf8");
+  assert.match(page, /name="q"/);
+  assert.match(page, /who takes a tesla roof/);
+  assert.doesNotMatch(page, /required/);
 });
 
 test("the app has no document upload", () => {

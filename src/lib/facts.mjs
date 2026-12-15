@@ -62,6 +62,7 @@ export function parseFacts(text, carriers = []) {
     dog: null,
     coastFeet: null,
     construction: null,
+    roofProduct: null,
   };
   const asked = {};
 
@@ -146,6 +147,11 @@ export function parseFacts(text, carriers = []) {
   } else if (/owner[-\s]?occupied|owner lives/i.test(raw)) {
     input.occupancy = "owner";
     asked.occupancy = true;
+  }
+
+  if (/\btesla\b|\btelsa\b|\bsolar roofs?\b|\bsolar shingles?\b|\bsolar tiles?\b/i.test(raw)) {
+    input.roofProduct = "solar";
+    asked.roofProduct = true;
   }
 
   if (/diving board/i.test(raw)) input.hazards.push("diving_board");
@@ -326,6 +332,49 @@ export function matchCarrier(raw, carriers) {
     const re = new RegExp(`\\b${alias.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
     if (re.test(hay)) return canon;
   }
+  return null;
+}
+
+const SOLAR_LINE = /\b(tesla|telsa)\b|solar roofs?|solar shingles?|solar tiles?/i;
+
+export function solarRoofHits(text) {
+  const lines = String(text || "")
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const hits = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const next = lines[i + 1] || "";
+    const prev = lines[i - 1] || "";
+    let blob = line;
+    if (!/[.!?]$/.test(line) && next && next.length < 220 && !/^[@•*-]/.test(next)) blob = `${line} ${next}`;
+    if (/ineligible roof|eligible roof/i.test(prev)) blob = `${prev} ${blob}`;
+    if (/\b(tesla|telsa)\b/i.test(blob) && !/roof|shingle|tile/i.test(blob)) continue;
+    if (/solar panels?/i.test(blob) && !/solar roofs?|solar shingles?|solar tiles?|roof tiles?|roofing systems?/i.test(blob)) continue;
+    if (!SOLAR_LINE.test(blob) && !/photo-?voltaic cells/i.test(blob)) continue;
+    if (/liability limitation|this limitation can be removed|property coverage/i.test(blob) && !/not eligible|ineligible|unacceptable/i.test(blob)) {
+      continue;
+    }
+    const verdict = solarRoofVerdict(blob);
+    if (!verdict) continue;
+    hits.push({ verdict, blob: blob.slice(0, 500) });
+  }
+  return hits;
+}
+
+export function solarRoofVerdict(blob) {
+  const no = /\b(ineligible|not eligible|unacceptable|not acceptable)\b|\bno tesla\b/i.test(blob);
+  const refer = /approval|refer to/i.test(blob);
+  const yes = /\b(are eligible|is eligible|acceptable)\b/i.test(blob);
+  if (no && refer) return "maybe";
+  if (no) return "no";
+  if (refer) return "maybe";
+  if (yes && !no) {
+    if (/solar panels?/i.test(blob) && !/\b(tesla|telsa)\b/i.test(blob)) return null;
+    return "yes";
+  }
+  if (/\b(tesla|telsa)\b/i.test(blob) && /roof|shingle|tile/i.test(blob)) return "mention";
   return null;
 }
 

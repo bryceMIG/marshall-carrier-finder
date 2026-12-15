@@ -31,11 +31,21 @@ export default async function GuidePage({ params }) {
       <p>{guide.name}{guide.version_date ? `, ${plainDate(guide.version_date)}` : ""}.</p>
       {guide.sender ? <p>Email from {scrubText(guide.sender)}.</p> : null}
       {guide.n_needs_check ? <p className="note">Some pages are not checked yet. Do not treat those lines as final.</p> : null}
-      {href ? <p><a href={href}>{STRINGS.openGuide}</a></p> : null}
+      {href ? <p><a href={href}>{STRINGS.openGuide}</a></p> : <p className="note">{guide.drive_link || STRINGS.pendingLink}</p>}
+      {viewer.role === "admin" && !href ? (
+        <form className="stack" action="/api/admin/guide" method="post">
+          <input type="hidden" name="id" value={guide.id} />
+          <label>
+            {STRINGS.pasteLink}
+            <input name="link" type="url" required placeholder="https://" />
+          </label>
+          <button type="submit">{STRINGS.saveLink}</button>
+        </form>
+      ) : null}
       {pages.map((page) => (
         <article className="card" key={page.page}>
           <h3>Page {page.page}{page.needs_check ? " (not checked yet)" : ""}</h3>
-          <p>{scrubText(page.text).slice(0, 1800)}</p>
+          <p>{scrubText(page.text).slice(0, 6000)}</p>
         </article>
       ))}
     </>

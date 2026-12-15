@@ -83,6 +83,13 @@ test("multi-fact answers use every fact and do not reject an unknown roof type",
   assert.equal(flood.groups.no.some((c) => c.name === "Orion180"), true);
   assert.equal(flood.groups.no.some((c) => c.name === "Selective (NFIP)"), false);
 
+  const tesla = await answerQuestion("who takes a tesla roof");
+  assert.equal(tesla.fallback, false);
+  assert.match(tesla.text, /Tesla roof/);
+  assert.ok(tesla.groups.no.length > 0);
+  assert.ok(tesla.groups.no.every((card) => card.reasons.some((r) => /Tesla roof/.test(r.sentence) && /page \d+/.test(r.from))));
+  assert.equal(tesla.groups.no.some((card) => card.name === "Frontline"), false);
+
   const wire = await answerQuestion("This home has single strand aluminum wiring and a 20 year old water heater. who will take it?");
   assert.equal(wire.fallback, false);
   assert.match(wire.text, /wiring|water heater/i);

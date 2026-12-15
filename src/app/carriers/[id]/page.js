@@ -30,7 +30,7 @@ export default async function CarrierPage({ params }) {
           <li key={guide.id}>
             <a href={`/guides/${guide.id}`}>{guide.plainTitle}</a>
             {guide.date ? `, ${plainDate(guide.date)}` : ""}. {guide.needsCheck ? " Some pages are not checked yet." : ""}
-            {safeHref(guide.url) ? <> <a href={safeHref(guide.url)}>{STRINGS.openGuide}</a></> : null}
+            {safeHref(guide.url) ? <> <a href={safeHref(guide.url)}>{STRINGS.openGuide}</a></> : guide.url ? <> {guide.url}</> : null}
           </li>
         ))}
       </ul>

@@ -1,6 +1,6 @@
 import { clearEngineCache } from "./engine.mjs";
 import { sql } from "./db.mjs";
-import { looksLikeCredential, scrubText } from "./format.mjs";
+import { looksLikeCredential, safeHref, scrubText } from "./format.mjs";
 
 function blocked(viewer) {
   if (!viewer) return { error: "staff" };
@@ -72,6 +72,23 @@ export async function updateRule(viewer, id, patch) {
       viewer.email,
       viewer.sub || "",
     ],
+  );
+  clearEngineCache();
+  return { ok: true };
+}
+
+export async function updateGuideLink(viewer, id, link) {
+  const stop = blocked(viewer);
+  if (stop) return stop;
+  if (viewer.role !== "admin") return { error: "admin" };
+  const href = safeHref(link);
+  if (!href) return { error: "link" };
+  const oldRows = await sql("select drive_link from guides where id = $1", [Number(id)]);
+  if (!oldRows[0]) return { error: "missing" };
+  await sql("update guides set drive_link = $1 where id = $2", [href, Number(id)]);
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    ["guide", String(id), "update", oldRows[0].drive_link || "", href, viewer.email, viewer.sub || ""],
   );
   clearEngineCache();
   return { ok: true };

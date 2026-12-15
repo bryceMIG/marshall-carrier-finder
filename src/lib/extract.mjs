@@ -55,6 +55,7 @@ function readLine(line, section, prev) {
 function readRoof(line) {
   if (!/roof|shingle|tile|metal|architectural/i.test(line)) return null;
   if (/roof deck|roof credit|roof type original|loss settlement/i.test(line)) return null;
+  if (/remaining life|useful life|life expectancy/i.test(line)) return null;
   const map = {};
   let any = null;
   const clauses = line.split(/,| and /i);

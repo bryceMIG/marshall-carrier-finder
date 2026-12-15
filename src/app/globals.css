@@ -112,6 +112,22 @@ button, .big {
 
 .help { font-weight: 400; color: #3d4d5e; }
 
+details.more {
+  background: white;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  padding: 0.8rem 1rem 1rem;
+}
+
+details.more summary {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  color: var(--navy);
+  cursor: pointer;
+}
+
 .note, .banner {
   background: #fff8e8;
   border-left: 6px solid var(--blue);

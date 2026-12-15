@@ -1,8 +1,8 @@
 import { STRINGS } from "./copy.mjs";
 import { sql } from "./db.mjs";
-import { parseFacts, significantTerms } from "./facts.mjs";
+import { parseFacts, significantTerms, solarRoofHits } from "./facts.mjs";
 import { judgeAll, summarizeGroups } from "./evaluate.mjs";
-import { asObj, citationLine, isHiddenName, money, minCoverage, plainDate, scrubLog, scrubText } from "./format.mjs";
+import { asObj, citationLine, confidenceWords, isHiddenName, money, minCoverage, plainDate, safeHref, scrubLog, scrubText } from "./format.mjs";
 
 let cache = null;
 let cacheAt = 0;
@@ -128,6 +128,10 @@ export async function answerQuestion(question) {
   const names = all.map((c) => ({ name: c.name, aliases: c.aliases }));
   const parsed = parseFacts(question, names);
   parsed.scope = "stated";
+  if (parsed.input.roofProduct && parsed.factKeys.every((key) => key === "roofProduct")) {
+    const solar = await answerSolarRoof();
+    return solar ? { ...solar, parsed } : fallback();
+  }
   if (parsed.intent === "min_cov") return directMin(all, parsed);
   if (parsed.intent === "appetite" || parsed.intent === "who") {
     const flat = { ...parsed.input, factKeys: parsed.factKeys, asked: parsed.asked, carrierName: parsed.carrierName };
@@ -271,6 +275,109 @@ async function retrieve(question) {
     }
   }
   return hits;
+}
+
+async function answerSolarRoof() {
+  const rows = await sql(
+    `select p.page, p.text, p.needs_check, g.plain_title, g.version_date, g.drive_link, c.name
+     from guide_pages p
+     join guides g on g.id = p.guide_id
+     join carriers c on c.id = g.carrier_id
+     where c.excluded = false
+       and (p.text ilike $1 or p.text ilike $2 or p.text ilike $3 or p.text ilike $4 or p.text ilike $5)`,
+    ["%tesla%", "%telsa%", "%solar roof%", "%solar shingle%", "%solar tile%"],
+  );
+  const byCarrier = new Map();
+  for (const row of rows) {
+    if (isHiddenName(row.name)) continue;
+    const hits = solarRoofHits(row.text).map((hit) => ({
+      ...hit,
+      carrier: row.name,
+      title: row.plain_title,
+      date: row.version_date || "",
+      page: row.page,
+      url: row.drive_link || "",
+      needsCheck: Boolean(row.needs_check),
+    }));
+    if (!hits.length) continue;
+    const list = byCarrier.get(row.name) || [];
+    list.push(...hits);
+    byCarrier.set(row.name, list);
+  }
+  const cards = [];
+  for (const hits of byCarrier.values()) {
+    const picked = pickSolarHit(hits);
+    if (!picked) continue;
+    cards.push(solarCard(picked));
+  }
+  if (!cards.length) return null;
+  const groups = {
+    yes: cards.filter((c) => c.bucket === "yes").sort((a, b) => a.name.localeCompare(b.name)),
+    maybe: cards.filter((c) => c.bucket === "maybe").sort((a, b) => a.name.localeCompare(b.name)),
+    no: cards.filter((c) => c.bucket === "no").sort((a, b) => a.name.localeCompare(b.name)),
+  };
+  const banner = [STRINGS.teslaBanner];
+  return { text: renderGroups(groups, banner, { intent: "who" }), groups, banner, fallback: false };
+}
+
+function pickSolarHit(hits) {
+  const checked = hits.filter((hit) => !hit.needsCheck && hit.verdict !== "mention");
+  const pool = checked.length
+    ? checked
+    : hits.filter((hit) => hit.verdict !== "mention" || /\b(tesla|telsa)\b/i.test(hit.blob));
+  if (!pool.length) return null;
+  const rank = { no: 4, yes: 3, maybe: 2, mention: 1 };
+  pool.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (rank[b.verdict] || 0) - (rank[a.verdict] || 0));
+  return pool[0];
+}
+
+function solarCard(hit) {
+  const unchecked = hit.needsCheck;
+  const bucket = unchecked ? "maybe" : hit.verdict === "no" ? "no" : hit.verdict === "yes" ? "yes" : "maybe";
+  const when = plainDate(hit.date);
+  const where = when && hit.page ? ` See the ${when} guide, page ${hit.page}.` : hit.page ? ` See page ${hit.page}.` : "";
+  const sentence = (unchecked
+    ? STRINGS.teslaUnchecked
+    : hit.verdict === "no"
+      ? STRINGS.teslaNo
+      : hit.verdict === "yes"
+        ? STRINGS.teslaYes
+        : hit.verdict === "maybe"
+          ? STRINGS.teslaAsk
+          : STRINGS.teslaNamed) + where;
+  const rule = {
+    sourceKind: "guide",
+    sourceLabel: hit.title || "the guide",
+    sourceDate: hit.date,
+    page: hit.page,
+    status: unchecked ? "draft" : "live",
+    confidence: hit.date >= "2024-12-15" ? "HIGH" : "MEDIUM",
+  };
+  return {
+    id: hit.carrier,
+    name: hit.carrier,
+    bucket,
+    reasons: [{
+      effect: bucket === "no" ? "fail" : bucket === "yes" ? "pass" : "soft",
+      field: "roof",
+      sentence,
+      from: citationLine(rule),
+      url: safeHref(hit.url) || "",
+      confidence: confidenceWords(rule),
+      ruleId: "",
+      status: rule.status,
+      sourceKind: "guide",
+    }],
+    confidence: rule.confidence,
+    confidenceWords: confidenceWords(rule),
+    portal: "",
+    email: "",
+    docs: [],
+    verify: false,
+    passCount: bucket === "yes" ? 1 : 0,
+    sheetOnly: false,
+    silent: false,
+  };
 }
 
 function fallback() {

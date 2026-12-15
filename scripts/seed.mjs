@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
+import { FRESH_LINK } from "../src/lib/copy.mjs";
 import { closeDb, sql } from "../src/lib/db.mjs";
 import { extractPageRules, linesFromRaw } from "../src/lib/extract.mjs";
-import { isHiddenName, looksLikeCredential } from "../src/lib/format.mjs";
+import { isHiddenName, looksLikeCredential, safeHref } from "../src/lib/format.mjs";
 
-const VERSION = "2026-12-15.3";
+const VERSION = "2026-12-15.4";
 const RENAMES = {
   "Stand Insurance": "Stand",
   Sagesure: "SageSure",
@@ -270,13 +271,56 @@ async function main() {
       plain: plainTitle(shown, lines),
     };
   });
+  const freshFile = JSON.parse(readFileSync("data/fresh-guides.json", "utf8"));
+  if (freshFile.link !== FRESH_LINK) throw new Error("fresh guide link text does not match");
+  let freshPageId = 910001;
+  for (const item of freshFile.imported || []) {
+    const shown = displayName(item.carrier);
+    guideMeta.push({
+      id: item.id,
+      shown,
+      line: item.lineRaw || "HO3",
+      lines: item.lines || ["HO3"],
+      title: item.title,
+      date: item.printedDate || "",
+      rankDate: item.rankDate || "2026-12-15",
+      confidence: "HIGH",
+      isLatest: true,
+      fresh: true,
+      source_kind: "guide",
+      parse_status: "ok",
+      n_pages: (item.pages || []).length,
+      n_needs_check: 0,
+      link: FRESH_LINK,
+      notes: item.notes || "",
+      stale: false,
+      plain: plainTitle(shown, item.lines || ["HO3"]),
+    });
+    for (const page of item.pages || []) {
+      pages.push({
+        id: freshPageId,
+        guide_id: item.id,
+        page: page.page,
+        text: page.text,
+        method: "pdf",
+        ocr_conf: null,
+        needs_check: 0,
+        check_reason: "",
+      });
+      freshPageId += 1;
+    }
+  }
+  const freshSkipped = freshFile.skipped || [];
+
   const newest = new Map();
+  const guideRank = (g) => g.rankDate || g.date || "";
   for (const g of guideMeta) {
     for (const line of g.lines.length ? g.lines : ["HO3"]) {
       const key = `${g.shown}|${line}`;
-      if ((newest.get(key) || "") < (g.date || "")) newest.set(key, g.date || "");
+      if ((newest.get(key) || "") < guideRank(g)) newest.set(key, guideRank(g));
     }
   }
+  const superseded = (g) => (g.lines.length ? g.lines : ["HO3"]).some((line) => (newest.get(`${g.shown}|${line}`) || "") > guideRank(g));
 
   console.log("seed: guides", guideMeta.length);
   await insertChunk(
@@ -297,8 +341,8 @@ async function main() {
       g.n_pages || 0,
       g.n_needs_check || 0,
       g.confidence,
-      g.isLatest,
-      Boolean(g.stale) || (g.date && g.date < "2024-12-15"),
+      superseded(g) ? false : g.isLatest,
+      g.fresh ? false : Boolean(g.stale) || (g.date && g.date < "2024-12-15"),
       g.notes || "",
       g.folder_link || "",
       g.source_kind === "carrier_email" ? (g.id === 10000 ? "Trident Reciprocal, forwarded by Dan Gugino" : "Maggie Grignon") : "",
@@ -339,7 +383,7 @@ async function main() {
     const text = String(p.text || "");
     if (!text.trim()) continue;
     const lines = g.lines.length ? g.lines : [];
-    const hasNewer = (lines.length ? lines : ["HO3"]).some((line) => (newest.get(`${g.shown}|${line}`) || "") > (g.date || ""));
+    const hasNewer = superseded(g);
     const extracted = extractPageRules({
       text,
       needsCheck: Boolean(p.needs_check),
@@ -349,7 +393,7 @@ async function main() {
       lines,
       sourceKind: g.source_kind || "guide",
       sourceLabel: g.plain,
-      sourceUrl: g.link || "",
+      sourceUrl: safeHref(g.link) || "",
       sourceDate: g.date || "",
       sender: g.source_kind === "carrier_email" ? "the company" : "",
       subject: g.source_kind === "carrier_email" ? g.title : "",
@@ -550,11 +594,19 @@ async function main() {
     reviewCount: review.length,
     review,
     carriersWithoutGuide: noGuide.sort(),
+    freshImported: guideMeta.filter((g) => g.fresh).map((g) => ({
+      carrier: g.shown,
+      title: g.title,
+      printedDate: g.date,
+      pages: g.n_pages,
+      link: FRESH_LINK,
+    })),
+    freshSkipped,
   };
   await sql("insert into seed_meta (k, v) values ($1, $2)", ["version", VERSION]);
   await sql("insert into seed_meta (k, v) values ($1, $2)", ["summary", JSON.stringify(summary)]);
   await writeFile("data/seed-report.json", JSON.stringify(summary, null, 2));
-  console.log("seed: done", counts[0], "failed", failed.length, "review", review.length, "no guide", noGuide.length);
+  console.log("seed: done", counts[0], "failed", failed.length, "review", review.length, "no guide", noGuide.length, "fresh", (freshFile.imported || []).length, "skipped", freshSkipped.length);
   await closeDb();
 }
 
