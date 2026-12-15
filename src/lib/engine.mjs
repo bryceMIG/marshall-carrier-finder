@@ -40,6 +40,7 @@ async function loadBundle() {
       lines: asList(row.lines),
       territory: asObj(row.territory),
       notes: scrubText(row.notes || ""),
+      active: true,
       rules: [],
       guides: [],
       conflict: false,
@@ -454,13 +455,81 @@ function emptyGroups() {
   return { yes: [], maybe: [], no: [] };
 }
 
-export async function listCarriers() {
-  return loadBundle();
+export async function listCarriers({ includeInactive = false } = {}) {
+  const active = await loadBundle();
+  if (!includeInactive) return active;
+  const rows = await sql(
+    `select c.id, c.name, c.type,
+      (select count(*)::int from guides g where g.carrier_id = c.id) as guides,
+      (select count(*)::int from rules r where r.carrier_id = c.id and r.status = 'live') as rules
+     from carriers c
+     where c.excluded = false and c.active = false
+     order by c.name`,
+  );
+  const hidden = rows.filter((row) => !isHiddenName(row.name)).map((row) => ({
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    active: false,
+    guides: Array.from({ length: Number(row.guides) || 0 }),
+    rules: Array.from({ length: Number(row.rules) || 0 }, () => ({ status: "live" })),
+  }));
+  return [...active, ...hidden].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function getCarrier(id) {
+export async function getCarrier(id, options = {}) {
   const all = await loadBundle();
-  return all.find((c) => String(c.id) === String(id)) || null;
+  const hit = all.find((c) => String(c.id) === String(id));
+  if (hit) return hit;
+  if (!options.includeInactive) return null;
+  const rows = await sql(
+    "select id, name, aliases, type, portal_url, wholesaler_name, submission_email, lines, territory, notes, active, excluded from carriers where id = $1",
+    [id],
+  );
+  const row = rows[0];
+  if (!row || row.excluded || isHiddenName(row.name)) return null;
+  const ruleRows = await sql("select * from rules where carrier_id = $1", [row.id]);
+  const guideRows = await sql(
+    "select id, carrier_id, lines, plain_title, title, version_date, drive_link, confidence, parse_status, n_needs_check, n_pages, source_kind from guides where carrier_id = $1",
+    [row.id],
+  );
+  return {
+    id: row.id,
+    name: row.name,
+    aliases: asList(row.aliases),
+    type: row.type,
+    portalUrl: row.portal_url || "",
+    wholesaler: row.wholesaler_name || "",
+    submissionEmail: row.submission_email || "",
+    lines: asList(row.lines),
+    territory: asObj(row.territory),
+    notes: scrubText(row.notes || ""),
+    active: row.active !== false,
+    rules: ruleRows.filter((rule) => !isHiddenName(rule.text)).map((rule) => ({
+      ...rule,
+      conditions: asObj(rule.conditions),
+      ruleType: rule.rule_type,
+      sourceUrl: rule.source_url || "",
+      sourceDate: rule.source_date || "",
+      sourceLabel: rule.source_label || "",
+      sourceKind: rule.source_kind,
+    })),
+    guides: guideRows.map((guide) => ({
+      id: guide.id,
+      lines: asList(guide.lines),
+      plainTitle: guide.plain_title || guide.title,
+      title: guide.title,
+      date: guide.version_date,
+      url: guide.drive_link || "",
+      confidence: guide.confidence,
+      parseStatus: guide.parse_status,
+      needsCheck: guide.n_needs_check,
+      pages: guide.n_pages,
+      sourceKind: guide.source_kind,
+    })),
+    conflict: false,
+    conflictSummary: "",
+  };
 }
 
 export async function gridModel() {

@@ -439,6 +439,39 @@ test("a question is saved only by a same-origin POST", async () => {
   assert.equal(after[0].n, before[0].n);
 });
 
+test("insolvent carriers stay in the library but not in answers", async () => {
+  const hidden = [
+    "Avatar",
+    "Florida Specialty",
+    "Gulfstream P&C",
+    "Southern Fidelity Insurance Company",
+    "St Johns",
+    "United P&C",
+    "Federated National",
+    "Lighthouse",
+  ];
+  const rows = await sql(
+    "select name, active, excluded from carriers where name = any($1::text[]) order by name",
+    [hidden],
+  );
+  assert.equal(rows.length, hidden.length);
+  assert.ok(rows.every((row) => row.active === false && row.excluded === false));
+  const guides = await sql(
+    "select count(*)::int as n from guides g join carriers c on c.id = g.carrier_id where c.name = any($1::text[])",
+    [hidden],
+  );
+  assert.ok(guides[0].n > 0);
+  clearEngineCache();
+  const names = (await listCarriers()).map((carrier) => carrier.name);
+  for (const name of hidden) assert.equal(names.includes(name), false);
+  const answer = await answerQuestion("who writes a vacant DP3 in Volusia?");
+  for (const name of hidden) assert.equal(answer.text.includes(name), false);
+  const active = await sql("select count(*)::int as n from carriers where excluded = false and active = true");
+  assert.equal(active[0].n, 102);
+  const lloyds = await sql("select active from carriers where name = 'Lloyds(Federated)'");
+  assert.equal(lloyds[0].active, true);
+});
+
 test.after(async () => {
   await closeDb();
 });

@@ -2,7 +2,7 @@ import { clearEngineCache } from "./engine.mjs";
 import { sql } from "./db.mjs";
 import { cleanCarrierLines, draftRulesFromPages, findCloseCarrier, linesForGuide, pairWithCurrent, withOlderNote } from "./intake.mjs";
 import { pagesFromPdf } from "./pdf-text.mjs";
-import { looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
+import { isHiddenName, looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
 
 const MAX_PDF = 8 * 1024 * 1024;
 
@@ -352,6 +352,23 @@ export async function approveGuide(viewer, guideId) {
   );
   clearEngineCache();
   return { ok: true, guideId: id };
+}
+
+export async function setCarrierActive(viewer, id, active) {
+  if (!viewer || viewer.role !== "admin") return { error: "admin" };
+  const carrierId = Number(id);
+  if (!Number.isInteger(carrierId)) return { error: "missing" };
+  const rows = await sql("select id, name, active, excluded from carriers where id = $1", [carrierId]);
+  const row = rows[0];
+  if (!row || row.excluded || isHiddenName(row.name)) return { error: "missing" };
+  const next = active === true || active === "true";
+  await sql("update carriers set active = $1 where id = $2", [next, carrierId]);
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    ["carrier", String(carrierId), next ? "show" : "hide", String(row.active), String(next), viewer.email, viewer.sub || ""],
+  );
+  clearEngineCache();
+  return { ok: true };
 }
 
 export async function exportTable(kind) {

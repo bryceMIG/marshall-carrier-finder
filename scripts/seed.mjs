@@ -6,6 +6,16 @@ import { extractPageRules, linesFromRaw } from "../src/lib/extract.mjs";
 import { isHiddenName, looksLikeCredential, safeHref } from "../src/lib/format.mjs";
 
 const VERSION = "2026-12-15.6";
+const INSOLVENT = new Set([
+  "Avatar",
+  "Florida Specialty",
+  "Gulfstream P&C",
+  "Southern Fidelity Insurance Company",
+  "St Johns",
+  "United P&C",
+  "Federated National",
+  "Lighthouse",
+]);
 const RENAMES = {
   "Stand Insurance": "Stand",
   Sagesure: "SageSure",
@@ -418,7 +428,7 @@ async function main() {
         "[]",
         JSON.stringify(carrier.name === "Selective (NFIP)" || carrier.name === "Travelers" || carrier.name === "Stand" ? { states: ["FL"] } : {}),
         carrier.name === "Selective (NFIP)" ? "No guide is in the library. This comes from an office rule." : "",
-        true,
+        !INSOLVENT.has(carrier.name),
         Boolean(carrier.excluded),
       ],
     );
