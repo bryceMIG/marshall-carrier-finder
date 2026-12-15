@@ -21,10 +21,17 @@ export function passwordMatches(given) {
   return timingSafeEqual(left, right);
 }
 
-export function clientKey(request) {
-  const forwarded = request?.headers?.get?.("x-forwarded-for") || "";
-  const ip = forwarded.split(",")[0].trim().slice(0, 80) || "local";
-  return createHash("sha256").update(`mcf-login:${ip}`).digest("hex");
+const LOGIN_KEY = /^[A-Za-z0-9_-]{20,80}$/;
+
+/** Rate-limit key is a random cookie we set, never an address from the request. */
+export function loginBucket(cookieValue) {
+  if (LOGIN_KEY.test(String(cookieValue || ""))) return { key: cookieValue, minted: false };
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  const key = btoa(text).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return { key, minted: true };
 }
 
 export function nextLimit(row, now = Date.now()) {

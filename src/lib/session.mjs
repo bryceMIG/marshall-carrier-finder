@@ -2,6 +2,7 @@ import { sql } from "./db.mjs";
 import { canonicalAdminName } from "./admin-login.mjs";
 
 export const SESSION_COOKIE = "mcf_session";
+export const LOGIN_COOKIE = "mcf_login";
 const SESSION_SECONDS = 60 * 60 * 12;
 
 const encoder = new TextEncoder();
@@ -87,6 +88,14 @@ export function sessionCookie(token, request) {
 
 export function clearSessionCookie(request) {
   return cookiePair(SESSION_COOKIE, "", { maxAge: 0, path: "/", secure: cookieSecure(request) });
+}
+
+export function loginAttemptCookie(token, request) {
+  return cookiePair(LOGIN_COOKIE, token, {
+    maxAge: 60 * 60 * 24 * 30,
+    path: "/api/auth/admin",
+    secure: cookieSecure(request),
+  });
 }
 
 export function readCookie(request, name) {

@@ -8,6 +8,7 @@ import { mergeForm, parseFacts } from "../src/lib/facts.mjs";
 import { looksLikeCredential } from "../src/lib/format.mjs";
 import { addGuide, approveGuide, saveFlag, updateRule } from "../src/lib/mutations.mjs";
 import { pagesFromPdf } from "../src/lib/pdf-text.mjs";
+import { ACTIVE_CARRIERS } from "../src/lib/office-carriers.mjs";
 import { saveQuestionPost } from "../src/lib/question-post.mjs";
 
 const admin = { email: "bryce@marshallig.com", role: "admin", sub: "test-admin", stage: "production" };
@@ -32,22 +33,19 @@ test("acceptance answers", async () => {
   assert.equal(flood.groups.yes.some((c) => /citizens/i.test(c.name)), false);
 
   const min = await answerQuestion("Minimum Coverage A for Stand in Broward?");
-  assert.match(min.text, /\$750,000/);
-  assert.match(min.text, /Broward/);
-  assert.match(min.text, /Stand/);
-  assert.match(min.text, /Agency rule \(Bryce\)/);
-  assert.doesNotMatch(min.text, /\$1,000,000/);
+  assert.doesNotMatch(min.text, /\bStand\b/);
+  const standRow = await sql("select active from carriers where name = 'Stand'");
+  assert.equal(standRow[0].active, false);
+  const standRule = await sql(
+    "select r.text from rules r join carriers c on c.id = r.carrier_id where c.name = 'Stand' and r.text like '%750,000%'",
+  );
+  assert.ok(standRule.length > 0, "Stand's rule stays stored");
 
   const names = await listCarriers();
   const parsed = parseFacts("", names.map((c) => ({ name: c.name, aliases: c.aliases })));
   const merged = mergeForm(parsed, { line: "HO3", county: "Broward", coverageA: "600000" });
   const form = await runFind(merged);
-  const stand = form.groups.no.find((c) => c.name === "Stand");
-  assert.ok(stand, "Stand should be in the no group");
-  const standText = stand.reasons.map((r) => r.sentence).join(" ");
-  assert.match(standText, /\$750,000/);
-  assert.match(standText, /\$600,000/);
-  assert.match(standText, /Broward/);
+  assert.equal([...form.groups.yes, ...form.groups.maybe, ...form.groups.no].some((c) => c.name === "Stand"), false);
 
   const vacant = await answerQuestion("Who writes a vacant DP3 in Volusia?");
   const vacantOk = vacant.fallback || /From:|guide does not say|vacant/i.test(vacant.text);
@@ -466,10 +464,12 @@ test("insolvent carriers stay in the library but not in answers", async () => {
   for (const name of hidden) assert.equal(names.includes(name), false);
   const answer = await answerQuestion("who writes a vacant DP3 in Volusia?");
   for (const name of hidden) assert.equal(answer.text.includes(name), false);
-  const active = await sql("select count(*)::int as n from carriers where excluded = false and active = true");
-  assert.equal(active[0].n, 102);
+  const active = await sql("select name from carriers where excluded = false and active = true order by name");
+  assert.deepEqual([...active.map((row) => row.name)].sort(), [...ACTIVE_CARRIERS].sort());
+  const citizens = await sql("select excluded from carriers where name = 'Citizens'");
+  assert.equal(citizens[0].excluded, true);
   const lloyds = await sql("select active from carriers where name = 'Lloyds(Federated)'");
-  assert.equal(lloyds[0].active, true);
+  assert.equal(lloyds[0].active, false);
 });
 
 test.after(async () => {

@@ -11,7 +11,7 @@ import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
 import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
 import {
   canonicalAdminName,
-  clientKey,
+  loginBucket,
   nextLimit,
   passwordMatches,
 } from "../src/lib/admin-login.mjs";
@@ -36,10 +36,14 @@ test("admin login uses a signed cookie and locks out wrong passwords", async () 
   row = nextLimit(row, now);
   assert.equal(row.locked, true);
   assert.equal(nextLimit({ fails: 0, lockUntil: now + 1000 }, now).locked, true);
-  const one = { headers: { get: () => "203.0.113.8" } };
-  const two = { headers: { get: () => "203.0.113.9" } };
-  assert.notEqual(clientKey(one), clientKey(two));
-  assert.notEqual(clientKey(one), "203.0.113.8");
+  const kept = loginBucket("abcdefghijklmnopqrst");
+  assert.equal(kept.minted, false);
+  assert.equal(kept.key, "abcdefghijklmnopqrst");
+  const minted = loginBucket("203.0.113.8");
+  assert.equal(minted.minted, true);
+  assert.notEqual(minted.key, "203.0.113.8");
+  assert.doesNotMatch(readFileSync("src/lib/admin-login.mjs", "utf8"), /x-forwarded-for/i);
+  assert.doesNotMatch(readFileSync("src/app/api/auth/admin/route.js", "utf8"), /x-forwarded-for/i);
   const shown = forVisitor({
     text: "From: Agency rule (Bryce). Quote: secret. https://mail.google.com/mail/u/?authuser=bryce@marshallig.com Message 1a135a1966fd0806.",
     groups: { yes: [], maybe: [], no: [{ name: "AAA", email: "a@b.com", reasons: [{ sentence: "No.", from: "From: Agency rule (Bryce).", sourceKind: "agency_rule", sourceDate: "2026-10-13", url: "https://mail.google.com/x" }] }] },
