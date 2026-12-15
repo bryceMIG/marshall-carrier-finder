@@ -10,14 +10,13 @@ import {
 import { currentViewer } from "../lib/auth.mjs";
 import { hasBox, isRoofProduct } from "../lib/ask-log.mjs";
 import { parseFacts, mergeForm } from "../lib/facts.mjs";
-import { answerQuestion, carrierNames, ownLogId, runFind } from "../lib/engine.mjs";
+import { answerQuestion, carrierNames, runFind } from "../lib/engine.mjs";
 import Results from "../components/Results.js";
 
 export const dynamic = "force-dynamic";
 
 export default async function FindPage({ searchParams }) {
   const viewer = await currentViewer();
-  if (!viewer) return null;
   const sp = await searchParams;
   const fields = fieldsFrom(sp);
   const facts = fields.facts;
@@ -27,7 +26,6 @@ export default async function FindPage({ searchParams }) {
   let groups = null;
   let banner = [];
   let plain = "";
-  const logId = await ownLogId(viewer, one(sp.log));
   if (question && (!boxFacts || isRoofProduct(question))) {
     const answer = await answerQuestion(question);
     banner = [...(answer.banner || [])];
@@ -52,8 +50,7 @@ export default async function FindPage({ searchParams }) {
   }
   return (
     <>
-      <form className="stack" action="/api/question" method="post">
-        <input type="hidden" name="back" value="/" />
+      <form className="stack" method="get">
         <h2 id="ask-heading">{STRINGS.quickAsk}</h2>
         <label>
           <span className="help">{STRINGS.quickHelp}</span>
@@ -157,14 +154,7 @@ export default async function FindPage({ searchParams }) {
       </form>
       {!groups && !plain ? <p className="note">{STRINGS.emptyFind}</p> : null}
       {plain ? <p className="card">{plain}</p> : null}
-      {groups ? <Results groups={groups} banner={banner} /> : null}
-      {logId ? (
-        <form action="/api/helpful" method="post" className="row">
-          <input type="hidden" name="id" value={logId} />
-          <button type="submit" name="helpful" value="yes">{STRINGS.helped}</button>
-          <button type="submit" name="helpful" value="no">{STRINGS.notHelped}</button>
-        </form>
-      ) : null}
+      {groups ? <Results groups={groups} banner={banner} canFlag={viewer.role === "admin"} /> : null}
     </>
   );
 }

@@ -1,11 +1,16 @@
 import { viewerFromRequest, safeBack, writeAllowed } from "./auth.mjs";
-import { googleConfigured } from "./google.mjs";
-import { staffResponse } from "./gate.mjs";
 import { STRINGS } from "./copy.mjs";
+
+function adminOnly() {
+  return new Response(`<!doctype html><meta charset="utf-8"><title>${STRINGS.adminTitle}</title><p><a href="/admin">${STRINGS.adminTitle}</a></p>`, {
+    status: 403,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" },
+  });
+}
 
 export async function guardWrite(request) {
   const viewer = await viewerFromRequest(request);
-  if (!viewer) return { response: staffResponse({ ok: false, reason: "signed_out" }, request, googleConfigured()) };
+  if (!viewer || viewer.role !== "admin") return { response: adminOnly() };
   if (!writeAllowed(request)) {
     return { response: new Response("Bad request", { status: 400, headers: { "cache-control": "private, no-store" } }) };
   }
@@ -14,7 +19,7 @@ export async function guardWrite(request) {
 
 export async function guardRead(request) {
   const viewer = await viewerFromRequest(request);
-  if (!viewer) return { response: staffResponse({ ok: false, reason: "signed_out" }, request, googleConfigured()) };
+  if (!viewer || viewer.role !== "admin") return { response: adminOnly() };
   return { viewer };
 }
 

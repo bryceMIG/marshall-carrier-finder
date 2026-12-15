@@ -381,8 +381,9 @@ test("a question is saved only by a same-origin POST", async () => {
   const route = readFileSync("src/app/api/question/route.js", "utf8");
   assert.doesNotMatch(home, /logQuestion/);
   assert.doesNotMatch(ask, /logQuestion/);
-  assert.match(home, /action="\/api\/question"/);
-  assert.match(ask, /method="post"/);
+  assert.match(home, /method="get"/);
+  assert.match(ask, /method="get"/);
+  assert.doesNotMatch(home, /api\/question/);
   assert.match(route, /guardWrite/);
   assert.doesNotMatch(route, /export async function GET/);
   const before = await sql("select count(*)::int as n from question_log");

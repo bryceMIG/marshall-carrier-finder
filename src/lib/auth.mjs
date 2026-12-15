@@ -1,17 +1,16 @@
 import { cookies } from "next/headers";
-import {
-  OAUTH_COOKIE,
-  SESSION_COOKIE,
-  issueOauth,
-  issueSession,
-  readCookie,
-  readOauth,
-  sessionSecret,
-  viewerFromToken,
-} from "./session.mjs";
+import { SESSION_COOKIE, issueSession, readCookie, sessionSecret, viewerFromToken } from "./session.mjs";
 
 export { safeBack, writeAllowed } from "./same-origin.mjs";
-export { officeAccount } from "./gate.mjs";
+
+const PUBLIC_VIEWER = {
+  role: "public",
+  name: "",
+  email: "",
+  sub: "",
+  stage: "production",
+  simulated: false,
+};
 
 export async function viewerFromRequest(request) {
   const token = readCookie(request, SESSION_COOKIE);
@@ -19,31 +18,13 @@ export async function viewerFromRequest(request) {
   return viewerFromToken(token, await sessionSecret());
 }
 
-export async function currentGate() {
+export async function currentViewer() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value || "";
-  if (!token) return { ok: false, reason: "signed_out" };
-  const viewer = await viewerFromToken(token, await sessionSecret());
-  if (!viewer) return { ok: false, reason: "signed_out" };
-  return { ok: true, viewer };
+  if (!token) return PUBLIC_VIEWER;
+  return (await viewerFromToken(token, await sessionSecret())) || PUBLIC_VIEWER;
 }
 
-export async function currentViewer() {
-  const gate = await currentGate();
-  return gate.ok ? gate.viewer : null;
-}
-
-export async function beginGoogle({ state, verifier, nonce, next }) {
-  const secret = await sessionSecret();
-  return issueOauth({ state, verifier, nonce, next }, secret);
-}
-
-export async function finishGoogle(request) {
-  const secret = await sessionSecret();
-  const pending = await readOauth(readCookie(request, OAUTH_COOKIE), secret);
-  return { secret, pending };
-}
-
-export async function openSession(viewer) {
-  return issueSession(viewer, await sessionSecret());
+export async function openSession(name) {
+  return issueSession(name, await sessionSecret());
 }

@@ -1,10 +1,9 @@
 import { sql } from "./db.mjs";
-import { ADMINS } from "./gate.mjs";
+import { canonicalAdminName } from "./admin-login.mjs";
 
 export const SESSION_COOKIE = "mcf_session";
-export const OAUTH_COOKIE = "mcf_oauth";
 const SESSION_SECONDS = 60 * 60 * 12;
-const OAUTH_SECONDS = 60 * 10;
+export const PUBLIC_ORIGIN = "https://carrier-finder.apps.grok.bot";
 
 const encoder = new TextEncoder();
 let cachedSecret;
@@ -71,11 +70,17 @@ export function cookieSecure(request) {
   return host !== "localhost" && host !== "127.0.0.1";
 }
 
+export function publicOrigin(request) {
+  const host = String(request?.headers?.get?.("host") || "");
+  if (host.startsWith("127.0.0.1") || host.startsWith("localhost")) return `http://${host}`;
+  return PUBLIC_ORIGIN;
+}
+
 function cookiePair(name, value, { maxAge, path, secure }) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     "HttpOnly",
-    "SameSite=Lax",
+    "SameSite=Strict",
     `Path=${path}`,
     `Max-Age=${maxAge}`,
   ];
@@ -89,14 +94,6 @@ export function sessionCookie(token, request) {
 
 export function clearSessionCookie(request) {
   return cookiePair(SESSION_COOKIE, "", { maxAge: 0, path: "/", secure: cookieSecure(request) });
-}
-
-export function oauthCookie(token, request) {
-  return cookiePair(OAUTH_COOKIE, token, { maxAge: OAUTH_SECONDS, path: "/api/auth/callback", secure: cookieSecure(request) });
-}
-
-export function clearOauthCookie(request) {
-  return cookiePair(OAUTH_COOKIE, "", { maxAge: 0, path: "/api/auth/callback", secure: cookieSecure(request) });
 }
 
 export function readCookie(request, name) {
@@ -114,39 +111,23 @@ export function readCookie(request, name) {
   return "";
 }
 
-function marshallEmail(email) {
-  return /^[^@\s]+@marshallig\.com$/.test(String(email || ""));
-}
-
-export async function issueSession(viewer, secret) {
+export async function issueSession(name, secret) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  return signPayload({ email: viewer.email, name: viewer.name || "Agent", exp }, secret);
+  return signPayload({ name, role: "admin", exp }, secret);
 }
 
 export async function viewerFromToken(token, secret) {
   const payload = await readPayload(token, secret);
-  if (!payload) return null;
+  if (!payload || payload.role !== "admin") return null;
   if (typeof payload.exp !== "number" || payload.exp * 1000 < Date.now()) return null;
-  const email = String(payload.email || "").trim().toLowerCase();
-  if (!marshallEmail(email)) return null;
+  const name = canonicalAdminName(payload.name);
+  if (!name) return null;
   return {
-    email,
-    role: ADMINS.has(email) ? "admin" : "agent",
-    name: String(payload.name || "Agent").slice(0, 80),
+    email: name,
+    role: "admin",
+    name,
     sub: "",
     stage: "production",
     simulated: false,
   };
-}
-
-export async function issueOauth(data, secret) {
-  const exp = Math.floor(Date.now() / 1000) + OAUTH_SECONDS;
-  return signPayload({ ...data, exp }, secret);
-}
-
-export async function readOauth(token, secret) {
-  const payload = await readPayload(token, secret);
-  if (!payload || typeof payload.exp !== "number" || payload.exp * 1000 < Date.now()) return null;
-  if (!payload.state || !payload.verifier || !payload.nonce) return null;
-  return payload;
 }

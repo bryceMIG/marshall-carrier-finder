@@ -1,10 +1,6 @@
 import "./globals.css";
-import { headers } from "next/headers";
 import { APP_NAME, STRINGS } from "../lib/copy.mjs";
-import { currentGate } from "../lib/auth.mjs";
-import { googleConfigured } from "../lib/google.mjs";
-import { safeReturn } from "../lib/gate.mjs";
-import StaffNotice from "../components/StaffNotice.js";
+import { currentViewer } from "../lib/auth.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -16,18 +12,8 @@ export const metadata = {
 };
 
 export default async function RootLayout({ children }) {
-  const gate = await currentGate();
-  if (!gate.ok) {
-    const headerBag = await headers();
-    return (
-      <html lang="en">
-        <body>
-          <StaffNotice returnTo={safeReturn(headerBag.get("x-return-path") || "/")} ready={googleConfigured()} />
-        </body>
-      </html>
-    );
-  }
-  const viewer = gate.viewer;
+  const viewer = await currentViewer();
+  const admin = viewer.role === "admin";
   return (
     <html lang="en">
       <body>
@@ -39,13 +25,15 @@ export default async function RootLayout({ children }) {
             <a href="/ask">{STRINGS.ask}</a>
             <a href="/carriers">{STRINGS.carriers}</a>
             <a href="/grid">{STRINGS.grid}</a>
-            {viewer.role === "admin" ? <a href="/admin">{STRINGS.admin}</a> : null}
-            <form action="/api/auth/sign-out" method="post">
-              <button className="nav-out" type="submit">{STRINGS.signOut}</button>
-            </form>
+            <a href="/admin">{STRINGS.admin}</a>
+            {admin ? (
+              <form action="/api/auth/sign-out" method="post">
+                <button className="nav-out" type="submit">{STRINGS.signOut}</button>
+              </form>
+            ) : null}
           </nav>
         </header>
-        <p className="banner">{STRINGS.staffAs} {viewer.email}.</p>
+        {admin ? <p className="banner">{STRINGS.signedIn} {viewer.name}.</p> : null}
         <main>{children}</main>
         <footer>{STRINGS.footer}</footer>
       </body>

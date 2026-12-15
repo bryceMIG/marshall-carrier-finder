@@ -9,66 +9,65 @@ import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
 import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
-import { isAdminEmail, isOfficeEmail, officeAccount, signInHref, staffResponse } from "../src/lib/gate.mjs";
-import { redirectUri } from "../src/lib/google.mjs";
+import {
+  canonicalAdminName,
+  noteFailure,
+  noteSuccess,
+  passwordMatches,
+  resetLoginLimits,
+} from "../src/lib/admin-login.mjs";
 import { clearSessionCookie, cookieSecure, issueSession, sessionCookie, viewerFromToken } from "../src/lib/session.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
 const FACTS = "this house has a 16 year old roof, 21 year old water heater and no prior coverage. who will take it?";
 
-test("google sign-in allows any verified Marshall account and keeps three admins", async () => {
-  const account = (email, extra = {}) => officeAccount({
-    email_verified: true,
-    hd: "marshallig.com",
-    name: "Sam",
-    email,
-    ...extra,
-  });
-  assert.equal(account("agent@marshallig.com").viewer.role, "agent");
-  assert.equal(account("Bryce@Marshallig.com").viewer.role, "admin");
-  assert.equal(account("jay@marshallig.com").viewer.role, "admin");
-  assert.equal(account("sm@marshallig.com").viewer.role, "admin");
-  assert.equal(isOfficeEmail("agent@marshallig.com"), true);
-  assert.equal(isAdminEmail("agent@marshallig.com"), false);
-  assert.equal(officeAccount({ email_verified: false, hd: "marshallig.com", email: "bryce@marshallig.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: "true", hd: "marshallig.com", email: "bryce@marshallig.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: true, hd: "gmail.com", email: "a@gmail.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: true, email: "agent@marshallig.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com.evil.com", email: "a@marshallig.com.evil.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com", email: "person@gmail.com" }).ok, false);
-  assert.equal(officeAccount({ email_verified: true, hd: "marshallig.com", email: "" }).ok, false);
+test("admin login uses a signed cookie and locks out wrong passwords", async () => {
+  assert.equal(canonicalAdminName(" bryce "), "Bryce");
+  assert.equal(canonicalAdminName("JAY"), "Jay");
+  assert.equal(canonicalAdminName("dan"), "Dan");
+  assert.equal(canonicalAdminName("sm"), "");
+  assert.equal(canonicalAdminName("agent@marshallig.com"), "");
+  resetLoginLimits();
+  assert.equal(noteFailure("tester"), false);
+  assert.equal(noteFailure("tester"), false);
+  assert.equal(noteFailure("tester"), false);
+  assert.equal(noteFailure("tester"), false);
+  assert.equal(noteFailure("tester"), true);
+  noteSuccess("tester");
+  assert.equal(noteFailure("tester"), false);
+  resetLoginLimits();
+  const previous = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_PASSWORD = "correct horse";
+  assert.equal(passwordMatches("correct horse"), true);
+  assert.equal(passwordMatches("wrong"), false);
+  assert.equal(passwordMatches(""), false);
+  if (previous === undefined) delete process.env.ADMIN_PASSWORD;
+  else process.env.ADMIN_PASSWORD = previous;
 
   const secret = "test-secret-test-secret-test-secret";
-  const agentToken = await issueSession(account("agent@marshallig.com").viewer, secret);
-  assert.equal((await viewerFromToken(agentToken, secret)).role, "agent");
-  assert.equal(await viewerFromToken(agentToken, "other-secret-other-secret-other"), null);
-  const adminToken = await issueSession(account("bryce@marshallig.com").viewer, secret);
-  assert.equal((await viewerFromToken(adminToken, secret)).role, "admin");
+  const token = await issueSession("Bryce", secret);
+  const viewer = await viewerFromToken(token, secret);
+  assert.equal(viewer.role, "admin");
+  assert.equal(viewer.name, "Bryce");
+  assert.equal(await viewerFromToken(token, "other-secret-other-secret-other"), null);
+  assert.equal(await viewerFromToken(await issueSession("Pat", secret), secret), null);
 
-  const published = { headers: { get: (name) => (name === "host" ? "internal.provider" : "") }, url: "http://internal.provider/api/auth/callback" };
-  assert.equal(redirectUri(published), "https://carrier-finder.apps.grok.bot/api/auth/callback");
+  const published = { headers: { get: (name) => (name === "host" ? "internal.provider" : "") } };
   assert.equal(cookieSecure(published), true);
   const local = { headers: { get: () => "127.0.0.1:3000" } };
   assert.equal(cookieSecure(local), false);
   const cookie = sessionCookie("abc.def", published);
   assert.match(cookie, /HttpOnly/);
-  assert.match(cookie, /SameSite=Lax/);
+  assert.match(cookie, /SameSite=Strict/);
   assert.match(cookie, /Secure/);
   assert.doesNotMatch(sessionCookie("abc.def", local), /Secure/);
   assert.match(clearSessionCookie(published), /Max-Age=0/);
-
-  const body = await staffResponse().text();
-  assert.equal(staffResponse().status, 403);
-  assert.match(body, /Sign in with Google/);
-  assert.match(body, /href="\/api\/auth\/google\?next=%2F"/);
-  assert.doesNotMatch(body, /__cursor/);
-  const denied = await staffResponse({ ok: false, reason: "domain" }).text();
-  assert.match(denied, /That Google account cannot open this/);
-  const setup = await staffResponse({ ok: false, reason: "signed_out" }, null, false).text();
-  assert.match(setup, /Sign-in is not ready yet/);
-  assert.doesNotMatch(setup, /api\/auth\/google/);
-  assert.equal(signInHref("/?error=domain"), "/api/auth/google?next=%2F");
-  assert.equal(signInHref("//evil.com"), "/api/auth/google?next=%2F");
+  const home = readFileSync("src/app/page.js", "utf8");
+  const ask = readFileSync("src/app/ask/page.js", "utf8");
+  assert.match(home, /method="get"/);
+  assert.match(ask, /method="get"/);
+  assert.doesNotMatch(home, /api\/auth\/google/);
+  assert.doesNotMatch(readFileSync("public/robots.txt", "utf8"), /Allow: \//);
 });
 
 test("multi-fact questions parse every fact", () => {
