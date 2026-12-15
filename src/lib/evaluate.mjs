@@ -33,9 +33,11 @@ function sortYes(a, b) {
 }
 
 export function judgeCarrier(carrier, input, scope) {
-  const rules = (carrier.rules || [])
-    .map((r) => ({ ...normalizeRule(r), carrier: carrier.name }))
-    .filter((r) => lineOk(r, input.line));
+  const rules = preferNewer(
+    (carrier.rules || [])
+      .map((r) => ({ ...normalizeRule(r), carrier: carrier.name }))
+      .filter((r) => lineOk(r, input.line)),
+  );
   const live = rules.filter((r) => r.status === "live");
   const drafts = rules.filter((r) => r.status === "draft" && r.sourceKind !== "logins_sheet");
   const sheets = rules.filter((r) => r.sourceKind === "logins_sheet");
@@ -508,6 +510,53 @@ function lineWord(line) {
   }[line] || "policy";
 }
 
+const FIELD_KEYS = [
+  "max_roof_age",
+  "max_roof_age_any",
+  "min_coverage_a",
+  "min_year_built",
+  "max_water_heater_age",
+  "water_heater_refer_over",
+  "prior_insurance",
+  "occupancy_excluded",
+  "occupancy_allowed",
+  "wiring_excluded",
+  "plumbing_excluded",
+  "panel_excluded",
+  "hazards_excluded",
+  "max_prior_claims",
+  "bind_max",
+  "eligible_max",
+  "central_alarm_above",
+  "seasonal_primary_ok",
+];
+
+function fieldKey(rule) {
+  const c = rule.conditions || {};
+  const keys = FIELD_KEYS.filter((key) => c[key] != null);
+  if (!keys.length) return "";
+  return `${rule.line}|${keys.join("|")}`;
+}
+
+function preferNewer(rules) {
+  const best = new Map();
+  for (const rule of rules) {
+    if (rule.status !== "live") continue;
+    const key = fieldKey(rule);
+    if (!key) continue;
+    const prev = best.get(key);
+    if (!prev || String(rule.sourceDate || "") > String(prev.sourceDate || "")) best.set(key, rule);
+  }
+  return rules.filter((rule) => {
+    if (rule.status !== "live") return true;
+    const key = fieldKey(rule);
+    if (!key) return true;
+    const winner = best.get(key);
+    if (!winner || winner === rule) return true;
+    return String(winner.sourceDate || "") <= String(rule.sourceDate || "");
+  });
+}
+
 function lineOk(rule, line) {
   if (!line) return true;
   if (rule.line === line || rule.line === "*") return true;
@@ -540,11 +589,18 @@ function addReason(reasons, effect, field, sentence, rule) {
   reasons.push(reason(effect, field, sentence, rule));
 }
 
+function olderClause(text) {
+  const match = String(text || "").match(/An older guide from .+? We use the newer one\./);
+  return match ? match[0] : "";
+}
+
 function reason(effect, field, sentence, rule) {
+  const note = olderClause(rule?.text);
+  const full = note && !String(sentence || "").includes("We use the newer one") ? `${sentence} ${note}` : sentence;
   return {
     effect,
     field,
-    sentence: scrubSentence(sentence),
+    sentence: scrubSentence(full),
     from: rule ? citationLine({ ...rule, sourceDate: rule.sourceDate || rule.lastVerified }) : "",
     url: rule?.sourceUrl || "",
     confidence: rule ? confidenceWords(rule) : "",

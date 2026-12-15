@@ -180,6 +180,137 @@ async function insertChunk(table, columns, rows, size = 20) {
   }
 }
 
+async function loadKeptGuides() {
+  try {
+    const guides = await sql(
+      `select g.id, g.line_raw, g.lines, g.title, g.plain_title, g.version_date, g.drive_link, g.source_kind,
+        g.parse_status, g.n_pages, g.n_needs_check, g.confidence, g.is_latest, g.stale, g.notes, g.folder_link,
+        g.sender, g.subject, g.added_by, g.added_at, g.approved_by, g.approved_at, g.file_name, g.file_bytes,
+        c.name as carrier_name
+       from guides g join carriers c on c.id = g.carrier_id
+       where coalesce(g.added_by, '') <> ''`,
+    );
+    if (!guides.length) return [];
+    const ids = guides.map((guide) => Number(guide.id)).filter((id) => Number.isInteger(id));
+    const idList = ids.join(",");
+    const pages = await sql(`select guide_id, page, text, method, ocr_conf, needs_check, check_reason from guide_pages where guide_id in (${idList})`);
+    const rules = await sql(`select * from rules where guide_id in (${idList})`);
+    return guides.map((guide) => ({
+      guide,
+      pages: pages.filter((page) => Number(page.guide_id) === Number(guide.id)),
+      rules: rules.filter((rule) => Number(rule.guide_id) === Number(guide.id)),
+    }));
+  } catch (error) {
+    console.log("seed: no added guides to keep", error.message);
+    return [];
+  }
+}
+
+async function restoreKeptGuides(kept, idByName) {
+  if (!kept?.length) return;
+  for (const item of kept) {
+    const carrierId = idByName.get(item.guide.carrier_name);
+    if (!carrierId) {
+      console.log("seed: could not keep guide for", item.guide.carrier_name);
+      continue;
+    }
+    const taken = await sql("select id from guides where id = $1", [item.guide.id]);
+    let guideId = item.guide.id;
+    if (taken.length) {
+      const next = await sql("select coalesce(max(id), 0) + 1 as id from guides");
+      guideId = next[0].id;
+    }
+    const lines = typeof item.guide.lines === "string" ? item.guide.lines : JSON.stringify(item.guide.lines || []);
+    await sql(
+      `insert into guides (
+        id, carrier_id, line_raw, lines, title, plain_title, version_date, drive_link, source_kind, parse_status,
+        n_pages, n_needs_check, confidence, is_latest, stale, notes, folder_link, sender, subject,
+        added_by, added_at, approved_by, approved_at, file_name, file_bytes
+      ) values (
+        $1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25
+      )`,
+      [
+        guideId,
+        carrierId,
+        item.guide.line_raw || "",
+        lines,
+        item.guide.title || "",
+        item.guide.plain_title || "",
+        item.guide.version_date || null,
+        item.guide.drive_link || null,
+        item.guide.source_kind || "guide",
+        item.guide.parse_status || "",
+        item.guide.n_pages || 0,
+        item.guide.n_needs_check || 0,
+        item.guide.confidence || "HIGH",
+        item.guide.is_latest,
+        Boolean(item.guide.stale),
+        item.guide.notes || "",
+        item.guide.folder_link || "",
+        item.guide.sender || "",
+        item.guide.subject || "",
+        item.guide.added_by || "",
+        item.guide.added_at || null,
+        item.guide.approved_by || "",
+        item.guide.approved_at || null,
+        item.guide.file_name || "",
+        item.guide.file_bytes || null,
+      ],
+    );
+    for (const page of item.pages) {
+      await sql(
+        `insert into guide_pages (id, guide_id, page, text, method, ocr_conf, needs_check, check_reason)
+         select coalesce((select max(id) from guide_pages), 0) + 1, $1, $2, $3, $4, $5, $6, $7`,
+        [
+          guideId,
+          page.page,
+          page.text || "",
+          page.method || "",
+          page.ocr_conf == null ? null : Number(page.ocr_conf),
+          Boolean(page.needs_check),
+          page.check_reason || "",
+        ],
+      );
+    }
+    for (const rule of item.rules) {
+      const conditions = typeof rule.conditions === "string" ? rule.conditions : JSON.stringify(rule.conditions || {});
+      const ruleId = taken.length ? `${rule.id}-kept-${guideId}` : rule.id;
+      await sql(
+        `insert into rules (
+          id, carrier_id, line, rule_type, text, conditions, hard, source_kind, source_label, guide_id, page,
+          source_url, source_date, source_sender, source_subject, quote, confidence, status, verify_flag, last_verified, verified_by
+        ) values (
+          $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21
+        )`,
+        [
+          ruleId,
+          carrierId,
+          rule.line,
+          rule.rule_type,
+          rule.text,
+          conditions,
+          Boolean(rule.hard),
+          rule.source_kind,
+          rule.source_label || "",
+          guideId,
+          rule.page,
+          rule.source_url || "",
+          rule.source_date || null,
+          rule.source_sender || "",
+          rule.source_subject || "",
+          rule.quote || "",
+          rule.confidence || "HIGH",
+          rule.status || "draft",
+          Boolean(rule.verify_flag),
+          rule.last_verified || null,
+          rule.verified_by || "",
+        ],
+      );
+    }
+    console.log("seed: kept added guide", guideId, item.guide.carrier_name);
+  }
+}
+
 async function main() {
   const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
   if (existing[0]?.v === VERSION) {
@@ -226,6 +357,7 @@ async function main() {
     addName(displayName(key));
   }
 
+  const keptIntake = await loadKeptGuides();
   console.log("seed: clearing old rows");
   await sql("delete from guide_pages");
   await sql("delete from rules");
@@ -650,6 +782,7 @@ async function main() {
     conflicts += 1;
   }
 
+  await restoreKeptGuides(keptIntake, idByName);
   console.log("seed: search index");
   try {
     await sql("update guide_pages set tsv = to_tsvector('simple', left(coalesce(text, ''), 100000))");

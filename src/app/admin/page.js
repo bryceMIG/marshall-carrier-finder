@@ -21,6 +21,7 @@ export default async function AdminPage({ searchParams }) {
         <a href="/admin?tab=rules">Rules</a>
         <a href="/admin?tab=stale">Old guides</a>
         <a href="/admin?tab=audit">Audit</a>
+        <a href="/admin/add">{STRINGS.addGuide}</a>
       </nav>
       <p>
         <a href="/api/admin/export?kind=rules&format=csv">Download rules (CSV)</a>

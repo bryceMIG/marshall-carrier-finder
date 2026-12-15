@@ -1,6 +1,10 @@
 import { clearEngineCache } from "./engine.mjs";
 import { sql } from "./db.mjs";
-import { looksLikeCredential, safeHref, scrubText } from "./format.mjs";
+import { draftRulesFromPages, linesForGuide, pairWithCurrent, withOlderNote } from "./intake.mjs";
+import { pagesFromPdf } from "./pdf-text.mjs";
+import { looksLikeCredential, plainDate, safeHref, scrubText } from "./format.mjs";
+
+const MAX_PDF = 8 * 1024 * 1024;
 
 function blocked(viewer) {
   if (!viewer) return { error: "staff" };
@@ -106,6 +110,200 @@ export async function setConflictStatus(viewer, id, status) {
   );
   clearEngineCache();
   return { ok: true };
+}
+
+export async function addGuide(viewer, input) {
+  const stop = blocked(viewer);
+  if (stop) return stop;
+  if (viewer.role !== "admin") return { error: "admin" };
+  const date = String(input.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: "date" };
+  const carrierId = Number(input.carrierId);
+  if (!Number.isInteger(carrierId)) return { error: "carrier" };
+  const carriers = await sql("select id, name, excluded from carriers where id = $1", [carrierId]);
+  const carrier = carriers[0];
+  if (!carrier || carrier.excluded) return { error: "carrier" };
+  const fileBytes = input.fileBytes && input.fileBytes.length ? input.fileBytes : null;
+  if (fileBytes && fileBytes.length > MAX_PDF) return { error: "big" };
+  const sender = String(input.sender || "").trim().slice(0, 200);
+  const subject = String(input.subject || "").trim().slice(0, 300);
+  const body = String(input.body || "").replace(/\u0000/g, "").trim().slice(0, 100000);
+  let pages = [];
+  let kind = "email";
+  let fileName = "";
+  if (fileBytes) {
+    kind = "pdf";
+    fileName = String(input.fileName || "guide.pdf").split(/[/\\]/).pop().slice(0, 180);
+    if (!/\.pdf$/i.test(fileName)) return { error: "file" };
+    try {
+      pages = await pagesFromPdf(fileBytes);
+    } catch {
+      return { error: "read" };
+    }
+  } else if (body) {
+    if (!sender) return { error: "sender" };
+    pages = [{ page: 1, text: body }];
+  } else {
+    return { error: "file" };
+  }
+  if (pages.some((page) => looksLikeCredential(page.text))) return { error: "secret" };
+  const blob = pages.map((page) => page.text).join("\n");
+  const lines = linesForGuide(`${subject}\n${blob}`);
+  const title = kind === "pdf" ? fileName.replace(/\.pdf$/i, "") : (subject || "Carrier email");
+  const label = kind === "pdf" ? `${carrier.name} guide` : `${carrier.name} email`;
+  const readable = pages.filter((page) => page.text.length >= 40).length;
+  const guideRows = await sql(
+    `insert into guides (
+      id, carrier_id, line_raw, lines, title, plain_title, version_date, source_kind, parse_status,
+      n_pages, n_needs_check, confidence, is_latest, stale, notes, sender, subject,
+      added_by, added_at, file_name, file_bytes
+    )
+    select coalesce((select max(id) from guides), 0) + 1, $1, $2, $3::jsonb, $4, $5, $6, $7, $8,
+      $9, $10, 'HIGH', false, false, $11, $12, $13, $14, now(), $15, $16
+    returning id`,
+    [
+      carrierId,
+      lines.join(";"),
+      JSON.stringify(lines),
+      title,
+      label,
+      date,
+      kind === "email" ? "carrier_email" : "guide",
+      readable ? "ok" : "needs_check",
+      pages.length,
+      pages.length - readable,
+      kind === "email" ? "Added from a company email. Not live until an admin approves it." : "Added from a PDF. Not live until an admin approves it.",
+      sender,
+      subject,
+      viewer.email,
+      fileName,
+      fileBytes,
+    ],
+  );
+  const guideId = guideRows[0].id;
+  for (const page of pages) {
+    const thin = page.text.length < 40;
+    await sql(
+      `insert into guide_pages (id, guide_id, page, text, method, needs_check, check_reason)
+       select coalesce((select max(id) from guide_pages), 0) + 1, $1, $2, $3, $4, $5, $6`,
+      [guideId, page.page, page.text || "", kind === "pdf" ? "pdf" : "email", thin, thin ? "too little text" : ""],
+    );
+  }
+  await sql(
+    "update guide_pages set tsv = to_tsvector('simple', left(coalesce(text, ''), 100000)) where guide_id = $1",
+    [guideId],
+  );
+  const rules = draftRulesFromPages({
+    pages,
+    lines,
+    date,
+    kind,
+    sender,
+    subject,
+    label,
+    guideId,
+  });
+  let n = 0;
+  for (const rule of rules) {
+    n += 1;
+    await sql(
+      `insert into rules (
+        id, carrier_id, line, rule_type, text, conditions, hard, source_kind, source_label, guide_id, page,
+        source_url, source_date, source_sender, source_subject, quote, confidence, status, verify_flag, last_verified, verified_by
+      ) values (
+        $1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'HIGH','draft',false,null,''
+      )`,
+      [
+        `new-${guideId}-p${rule.page}-n${n}`,
+        carrierId,
+        rule.line,
+        rule.ruleType,
+        rule.text,
+        JSON.stringify(rule.conditions || {}),
+        Boolean(rule.hard),
+        rule.sourceKind,
+        label,
+        guideId,
+        rule.page,
+        "",
+        date,
+        sender,
+        subject,
+        (rule.quote || "").slice(0, 800),
+      ],
+    );
+  }
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    [
+      "guide",
+      String(guideId),
+      "add",
+      "",
+      JSON.stringify({ carrier: carrier.name, date, kind, sender, title, rules: rules.length }),
+      viewer.email,
+      viewer.sub || "",
+    ],
+  );
+  clearEngineCache();
+  return { ok: true, guideId, rules: rules.length };
+}
+
+export async function approveGuide(viewer, guideId) {
+  const stop = blocked(viewer);
+  if (stop) return stop;
+  if (viewer.role !== "admin") return { error: "admin" };
+  const id = Number(guideId);
+  if (!Number.isInteger(id)) return { error: "missing" };
+  const guides = await sql("select * from guides where id = $1", [id]);
+  const guide = guides[0];
+  if (!guide) return { error: "missing" };
+  if (guide.approved_by) return { error: "approved" };
+  const drafts = await sql("select * from rules where guide_id = $1 and status = 'draft'", [id]);
+  const current = await sql(
+    "select * from rules where carrier_id = $1 and status = 'live' and (guide_id is null or guide_id <> $2)",
+    [guide.carrier_id, id],
+  );
+  const pairs = pairWithCurrent(drafts, current);
+  for (const pair of pairs) {
+    const text = withOlderNote(pair.draft.text, pair.old);
+    await sql(
+      "update rules set text = $1, status = 'live', last_verified = current_date, verified_by = $2 where id = $3",
+      [text, viewer.email, pair.draft.id],
+    );
+    if (pair.old && String(pair.old.text || "").trim() !== String(pair.draft.text || "").trim()) {
+      const oldWhen = plainDate(pair.old.source_date) || "an earlier date";
+      const newWhen = plainDate(guide.version_date) || "the new date";
+      await sql(
+        "insert into conflicts (carrier_id, field_name, summary, rule_a, rule_b, status) values ($1,$2,$3,$4,$5,'open')",
+        [
+          guide.carrier_id,
+          "intake",
+          `The ${newWhen} guide and the ${oldWhen} guide do not match. We use the newer one. The old guide is still here.`,
+          pair.draft.id,
+          pair.old.id,
+          ],
+      );
+    }
+  }
+  await sql(
+    "update guides set approved_by = $1, approved_at = now(), is_latest = true where id = $2",
+    [viewer.email, id],
+  );
+  await sql(
+    "insert into audit_log (entity, entity_id, action, old_value, new_value, actor_email, actor_sub) values ($1,$2,$3,$4,$5,$6,$7)",
+    [
+      "guide",
+      String(id),
+      "approve",
+      JSON.stringify({ added_by: guide.added_by || "" }),
+      JSON.stringify({ rules: drafts.length, date: guide.version_date }),
+      viewer.email,
+      viewer.sub || "",
+    ],
+  );
+  clearEngineCache();
+  return { ok: true, guideId: id };
 }
 
 export async function exportTable(kind) {

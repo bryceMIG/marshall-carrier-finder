@@ -178,3 +178,9 @@ th { background: var(--navy); color: white; }
 .row button { width: auto; }
 
 .admin-list { display: grid; gap: 0.8rem; }
+
+.compare { display: grid; gap: 0.6rem; }
+
+@media (min-width: 700px) {
+  .compare { grid-template-columns: 1fr 1fr; }
+}

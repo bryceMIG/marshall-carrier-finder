@@ -5,7 +5,8 @@ import { closeDb, sql } from "../src/lib/db.mjs";
 import { answerQuestion, clearEngineCache, listCarriers, runFind } from "../src/lib/engine.mjs";
 import { mergeForm, parseFacts } from "../src/lib/facts.mjs";
 import { looksLikeCredential } from "../src/lib/format.mjs";
-import { saveFlag, updateRule } from "../src/lib/mutations.mjs";
+import { addGuide, approveGuide, saveFlag, updateRule } from "../src/lib/mutations.mjs";
+import { pagesFromPdf } from "../src/lib/pdf-text.mjs";
 
 const admin = { email: "bryce@marshallig.com", role: "admin", sub: "test-admin", stage: "production" };
 const agent = { email: "agent@marshallig.com", role: "agent", sub: "test-agent", stage: "production" };
@@ -187,6 +188,122 @@ test("the old list did not bring passwords into the database", async () => {
   const sheet = await sql("select count(*)::int as n from rules where source_kind = 'logins_sheet' and status = 'live'");
   assert.equal(sheet[0].n, 0);
 });
+
+test("an admin can add a draft guide and approve it without deleting the old one", async () => {
+  const carrier = await sql(
+    `select r.carrier_id, r.text, r.source_date, g.id as guide_id
+     from rules r join guides g on g.id = r.guide_id
+     where r.status = 'live' and r.conditions::text like '%shingle%'
+     order by r.source_date desc limit 1`,
+  );
+  assert.ok(carrier[0], "need a live shingle rule to compare");
+  const beforeGuides = await sql("select count(*)::int as n from guides");
+  const oldGuideId = carrier[0].guide_id;
+  const body = "Shingle roofs can be up to 10 years old. This is the new roof rule for the home.";
+  const agentTry = await addGuide(agent, {
+    carrierId: carrier[0].carrier_id,
+    date: "2026-12-15",
+    sender: "Underwriting Desk",
+    subject: "Roof update",
+    body,
+  });
+  assert.equal(agentTry.error, "admin");
+  const previewTry = await addGuide({ ...admin, stage: "preview" }, {
+    carrierId: carrier[0].carrier_id,
+    date: "2026-12-15",
+    sender: "Underwriting Desk",
+    subject: "Roof update",
+    body,
+  });
+  assert.equal(previewTry.preview, true);
+  const added = await addGuide(admin, {
+    carrierId: carrier[0].carrier_id,
+    date: "2026-12-15",
+    sender: "Underwriting Desk",
+    subject: "Roof update",
+    body,
+  });
+  assert.equal(added.ok, true);
+  try {
+    const drafts = await sql("select status, quote, page, source_sender from rules where guide_id = $1", [added.guideId]);
+    assert.ok(drafts.length > 0);
+    assert.ok(drafts.every((row) => row.status === "draft"));
+    assert.match(drafts[0].quote, /10 years old/);
+    assert.equal(drafts[0].page, 1);
+    assert.equal(drafts[0].source_sender, "Underwriting Desk");
+    const guide = await sql("select added_by, approved_by from guides where id = $1", [added.guideId]);
+    assert.equal(guide[0].added_by, admin.email);
+    assert.equal(guide[0].approved_by, "");
+    const approved = await approveGuide(admin, added.guideId);
+    assert.equal(approved.ok, true);
+    const afterGuides = await sql("select count(*)::int as n from guides");
+    assert.equal(afterGuides[0].n, beforeGuides[0].n + 1);
+    const oldStill = await sql("select id from guides where id = $1", [oldGuideId]);
+    assert.equal(oldStill.length, 1);
+    const live = await sql("select status, text, verified_by from rules where guide_id = $1", [added.guideId]);
+    assert.equal(live[0].status, "live");
+    assert.equal(live[0].verified_by, admin.email);
+    assert.match(live[0].text, /We use the newer one/);
+    const audit = await sql(
+      "select action, actor_email from audit_log where entity = 'guide' and entity_id = $1 order by id",
+      [String(added.guideId)],
+    );
+    assert.deepEqual(audit.map((row) => row.action), ["add", "approve"]);
+    assert.equal(audit[0].actor_email, admin.email);
+    assert.equal(audit[1].actor_email, admin.email);
+    const again = await approveGuide(admin, added.guideId);
+    assert.equal(again.error, "approved");
+    const pdfBytes = tinyPdf("Shingle roofs can be up to 10 years old.");
+    const pages = await pagesFromPdf(pdfBytes);
+    assert.match(pages[0].text, /10 years old/);
+    const fromPdf = await addGuide(admin, {
+      carrierId: carrier[0].carrier_id,
+      date: "2026-12-15",
+      fileName: "roof-update.pdf",
+      fileBytes: pdfBytes,
+    });
+    assert.equal(fromPdf.ok, true);
+    const pdfRules = await sql("select status from rules where guide_id = $1", [fromPdf.guideId]);
+    assert.ok(pdfRules.length > 0);
+    assert.ok(pdfRules.every((row) => row.status === "draft"));
+    await sql("delete from rules where guide_id = $1", [fromPdf.guideId]);
+    await sql("delete from guide_pages where guide_id = $1", [fromPdf.guideId]);
+    await sql("delete from guides where id = $1", [fromPdf.guideId]);
+  } finally {
+    await sql("delete from conflicts where rule_a like $1", [`new-${added.guideId}-%`]);
+    await sql("delete from rules where guide_id = $1", [added.guideId]);
+    await sql("delete from guide_pages where guide_id = $1", [added.guideId]);
+    await sql("delete from audit_log where entity = 'guide' and entity_id = $1", [String(added.guideId)]);
+    await sql("delete from guides where id = $1", [added.guideId]);
+    clearEngineCache();
+  }
+});
+
+function tinyPdf(sentence) {
+  const objects = [];
+  const add = (n, body) => objects.push([n, body]);
+  add(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  add(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  add(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>");
+  const stream = `BT /F1 18 Tf 72 720 Td (${sentence}) Tj ET`;
+  add(4, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  add(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const out = ["%PDF-1.4\n"];
+  const offsets = [0];
+  let size = out[0].length;
+  for (const [n, body] of objects) {
+    offsets.push(size);
+    const chunk = `${n} 0 obj\n${body}\nendobj\n`;
+    out.push(chunk);
+    size += chunk.length;
+  }
+  const xref = size;
+  let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets.slice(1)) tail += `${String(off).padStart(10, "0")} 00000 n \n`;
+  tail += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  out.push(tail);
+  return Buffer.from(out.join(""), "latin1");
+}
 
 test.after(async () => {
   await closeDb();

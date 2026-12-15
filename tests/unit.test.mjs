@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
 import { judgeAll } from "../src/lib/evaluate.mjs";
+import { pairWithCurrent, withOlderNote } from "../src/lib/intake.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
 import { citationLine } from "../src/lib/format.mjs";
@@ -393,15 +394,75 @@ test("the home page can take one question and no box is required", () => {
   assert.doesNotMatch(page, /required/);
 });
 
-test("the app has no document upload", () => {
-  const banned = /type=["']file["']|tesseract|unpdf|pdf-lib|wind mit|4-point|drop-?zone|dropzone/i;
-  const hits = [];
+test("agents get no upload and only admins can add a guide", () => {
+  const banned = /tesseract|wind mit|4-point|drop-?zone|dropzone/i;
+  const fileInputs = [];
+  const bannedHits = [];
   walk("src", (file) => {
     if (!/\.(js|mjs|css|svg)$/.test(file)) return;
     const text = readFileSync(file, "utf8");
-    if (banned.test(text)) hits.push(file);
+    if (banned.test(text)) bannedHits.push(file);
+    if (/type=["']file["']/.test(text)) fileInputs.push(file);
   });
-  assert.deepEqual(hits, []);
+  assert.deepEqual(bannedHits, []);
+  assert.deepEqual(fileInputs, ["src/app/admin/add/page.js"]);
+  const add = readFileSync("src/app/admin/add/page.js", "utf8");
+  const home = readFileSync("src/app/page.js", "utf8");
+  const ask = readFileSync("src/app/ask/page.js", "utf8");
+  assert.match(add, /role !== "admin"/);
+  assert.match(add, /addStep1/);
+  assert.match(add, /addStep2/);
+  assert.match(add, /addStep3/);
+  assert.doesNotMatch(home, /type=["']file["']/);
+  assert.doesNotMatch(ask, /type=["']file["']/);
+  const oldRule = { id: "old", status: "live", line: "HO3", text: "Shingle roofs can be up to 20 years old.", source_date: "2024-01-01", conditions: { max_roof_age: { shingle: 20 } } };
+  const draft = { id: "new", status: "draft", line: "HO3", text: "Shingle roofs can be up to 10 years old.", source_date: "2026-12-15", conditions: { max_roof_age: { shingle: 10 } } };
+  const pairs = pairWithCurrent([draft], [oldRule]);
+  assert.equal(pairs[0].old.id, "old");
+  assert.match(withOlderNote(draft.text, oldRule), /January 1, 2024/);
+  assert.match(withOlderNote(draft.text, oldRule), /We use the newer one/);
+  const groups = judgeAll(
+    [{
+      name: "Sample",
+      rules: [
+        { ...oldRule, status: "live", ruleType: "eligibility_requirement", confidence: "HIGH", sourceKind: "guide", sourceDate: "2024-01-01", sourceLabel: "Old guide" },
+        {
+          id: "new",
+          status: "live",
+          line: "HO3",
+          ruleType: "eligibility_requirement",
+          confidence: "HIGH",
+          sourceKind: "carrier_email",
+          sourceDate: "2026-12-15",
+          sourceLabel: "New email",
+          sourceSender: "Underwriting",
+          sourceSubject: "Roof update",
+          text: withOlderNote(draft.text, oldRule),
+          conditions: { max_roof_age: { shingle: 10 } },
+        },
+      ],
+      guides: [{ lines: ["HO3"] }],
+    }],
+    { line: "HO3", roofAge: 16, roofType: "shingle", roofTypeKnown: true, factKeys: ["roof"], asked: { roof: true, roofType: true } },
+    "stated",
+  );
+  assert.equal(groups.no[0].name, "Sample");
+  assert.match(groups.no[0].reasons[0].sentence, /10 years/);
+  assert.match(groups.no[0].reasons[0].sentence, /January 1, 2024/);
+  assert.match(groups.no[0].reasons[0].from, /December 15, 2026/);
+  const held = judgeAll(
+    [{
+      name: "Sample",
+      rules: [
+        { ...oldRule, status: "live", ruleType: "eligibility_requirement", confidence: "HIGH", sourceKind: "guide", sourceDate: "2024-01-01", sourceLabel: "Old guide" },
+        { id: "draft", status: "draft", line: "HO3", ruleType: "eligibility_requirement", confidence: "HIGH", sourceKind: "guide", sourceDate: "2026-12-15", sourceLabel: "Draft", text: "Shingle roofs can be up to 10 years old.", conditions: { max_roof_age: { shingle: 10 } } },
+      ],
+      guides: [{ lines: ["HO3"] }],
+    }],
+    { line: "HO3", roofAge: 16, roofType: "shingle", roofTypeKnown: true, factKeys: ["roof"], asked: { roof: true, roofType: true } },
+    "stated",
+  );
+  assert.equal(held.no.length, 0);
 });
 
 function walk(dir, visit) {
