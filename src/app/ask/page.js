@@ -1,6 +1,6 @@
 import { STRINGS } from "../../lib/copy.mjs";
 import { currentViewer } from "../../lib/auth.mjs";
-import { answerQuestion, logQuestion } from "../../lib/engine.mjs";
+import { answerQuestion, ownLogId } from "../../lib/engine.mjs";
 import Results from "../../components/Results.js";
 
 export const dynamic = "force-dynamic";
@@ -11,16 +11,16 @@ export default async function AskPage({ searchParams }) {
   const sp = await searchParams;
   const question = Array.isArray(sp.q) ? sp.q[0] : sp.q || "";
   let answer = null;
-  let logId = null;
+  const logId = await ownLogId(viewer, Array.isArray(sp.log) ? sp.log[0] : sp.log);
   if (question.trim()) {
     answer = await answerQuestion(question);
-    logId = await logQuestion(viewer, question, answer.text);
   }
   const cards = answer ? answer.groups.yes.length + answer.groups.maybe.length + answer.groups.no.length : 0;
   return (
     <>
       <h2 id="ask-heading">{STRINGS.askLabel}</h2>
-      <form className="stack" method="get">
+      <form className="stack" action="/api/question" method="post">
+        <input type="hidden" name="back" value="/ask" />
         <label>
           <span className="help">{STRINGS.factsExample}</span>
           <span className="help">{STRINGS.askShort}</span>

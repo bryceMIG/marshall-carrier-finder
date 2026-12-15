@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { STRINGS } from "../src/lib/copy.mjs";
 import { closeDb, sql } from "../src/lib/db.mjs";
@@ -7,6 +8,7 @@ import { mergeForm, parseFacts } from "../src/lib/facts.mjs";
 import { looksLikeCredential } from "../src/lib/format.mjs";
 import { addGuide, approveGuide, saveFlag, updateRule } from "../src/lib/mutations.mjs";
 import { pagesFromPdf } from "../src/lib/pdf-text.mjs";
+import { saveQuestionPost } from "../src/lib/question-post.mjs";
 
 const admin = { email: "bryce@marshallig.com", role: "admin", sub: "test-admin", stage: "production" };
 const agent = { email: "agent@marshallig.com", role: "agent", sub: "test-agent", stage: "production" };
@@ -371,6 +373,69 @@ test("a new carrier stays out of search until an admin approves its first guide"
     await sql("delete from carriers where name = 'Tower Hill Insurance'");
     clearEngineCache();
   }
+});
+
+test("a question is saved only by a same-origin POST", async () => {
+  const home = readFileSync("src/app/page.js", "utf8");
+  const ask = readFileSync("src/app/ask/page.js", "utf8");
+  const route = readFileSync("src/app/api/question/route.js", "utf8");
+  assert.doesNotMatch(home, /logQuestion/);
+  assert.doesNotMatch(ask, /logQuestion/);
+  assert.match(home, /action="\/api\/question"/);
+  assert.match(ask, /method="post"/);
+  assert.match(route, /guardWrite/);
+  assert.doesNotMatch(route, /export async function GET/);
+  const before = await sql("select count(*)::int as n from question_log");
+  const getLink = await saveQuestionPost(
+    new Request("https://carrier-finder.apps.grok.bot/?q=who+takes+a+tesla+roof+from+a+get+link", { method: "GET" }),
+    admin,
+  );
+  assert.equal(getLink.status, 400);
+  const forged = new FormData();
+  forged.set("q", "who takes a tesla roof from a get link");
+  forged.set("back", "/");
+  const refused = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question", {
+    method: "POST",
+    headers: {
+      origin: "https://carrier-finder.apps.grok.bot",
+      "sec-fetch-site": "cross-site",
+    },
+    body: forged,
+  }), admin);
+  assert.equal(refused.status, 400);
+  const openLink = new FormData();
+  openLink.set("q", "who takes a tesla roof from a plain link");
+  openLink.set("back", "/");
+  const missingSite = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question?q=who+takes+a+tesla+roof", {
+    method: "POST",
+    headers: { origin: "https://carrier-finder.apps.grok.bot" },
+    body: openLink,
+  }), admin);
+  assert.equal(missingSite.status, 400);
+  const still = await sql("select count(*)::int as n from question_log where question like '%plain link%' or question like '%get link%'");
+  assert.equal(still[0].n, 0);
+  const form = new FormData();
+  form.set("q", "who takes a tesla roof");
+  form.set("back", "/ask");
+  form.set("log", "999999");
+  const saved = await saveQuestionPost(new Request("https://carrier-finder.apps.grok.bot/api/question", {
+    method: "POST",
+    headers: { "sec-fetch-site": "same-origin" },
+    body: form,
+  }), admin);
+  assert.equal(saved.status, 303);
+  const location = saved.headers.get("location") || "";
+  assert.match(location, /\/ask\?/);
+  assert.match(location, /q=who\+takes\+a\+tesla\+roof|q=who%20takes%20a%20tesla%20roof/);
+  assert.match(location, /log=\d+/);
+  assert.doesNotMatch(location, /log=999999/);
+  const rows = await sql(
+    "select id, question from question_log where question like '%tesla roof%' order by id desc limit 1",
+  );
+  assert.match(rows[0].question, /tesla roof/);
+  await sql("delete from question_log where id = $1", [rows[0].id]);
+  const after = await sql("select count(*)::int as n from question_log");
+  assert.equal(after[0].n, before[0].n);
 });
 
 test.after(async () => {

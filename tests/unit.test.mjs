@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { STRINGS, answerTemplates, uiSentences } from "../src/lib/copy.mjs";
@@ -7,7 +7,8 @@ import { judgeAll } from "../src/lib/evaluate.mjs";
 import { findCloseCarrier, pairWithCurrent, withOlderNote } from "../src/lib/intake.mjs";
 import { extractPageRules } from "../src/lib/extract.mjs";
 import { parseFacts, solarRoofHits, solarRoofVerdict } from "../src/lib/facts.mjs";
-import { citationLine } from "../src/lib/format.mjs";
+import { citationLine, looksLikeCredential } from "../src/lib/format.mjs";
+import { safeBack, writeAllowed } from "../src/lib/same-origin.mjs";
 import { gateDecision, isAllowedStaff, staffResponse } from "../src/lib/gate.mjs";
 import { fleschKincaid, gradeBlock } from "../src/lib/readability.mjs";
 
@@ -473,6 +474,69 @@ test("agents get no upload and only admins can add a guide", () => {
   assert.equal(findCloseCarrier("Tower Hill Insurance", known).match, "Tower Hill");
   assert.equal(findCloseCarrier("Towerhill", known).error, "dup");
   assert.equal(findCloseCarrier("Harbor Test Mutual", known), null);
+});
+
+test("write requests keep the allow-list and refuse an address fallback", () => {
+  const headers = (map) => ({ get: (name) => map[name.toLowerCase()] ?? null });
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "same-origin" }) }), true);
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "none" }) }), true);
+  assert.equal(writeAllowed({ headers: headers({ "sec-fetch-site": "cross-site" }) }), false);
+  assert.equal(
+    writeAllowed({
+      headers: headers({
+        origin: "https://carrier-finder.apps.grok.bot",
+        host: "carrier-finder.apps.grok.bot",
+      }),
+    }),
+    false,
+  );
+  const back = safeBack({
+    headers: headers({
+      origin: "https://carrier-finder.apps.grok.bot",
+      referer: "https://carrier-finder.apps.grok.bot/admin?x=1",
+      host: "internal.provider",
+    }),
+  });
+  assert.equal(back, "/admin?x=1");
+  assert.equal(
+    safeBack({
+      headers: headers({
+        referer: "https://carrier-finder.apps.grok.bot/admin",
+        host: "carrier-finder.apps.grok.bot",
+      }),
+    }),
+    "/",
+  );
+});
+
+test("carrier guide text is scannable and holds no client secrets", () => {
+  assert.equal(existsSync("data/library.db"), false);
+  const files = readdirSync("data/library").sort();
+  assert.ok(files.includes("guides.json"));
+  assert.ok(files.some((name) => /^pages-\d+\.jsonl$/.test(name)));
+  let pages = 0;
+  for (const name of files) {
+    const path = join("data/library", name);
+    const size = statSync(path).size;
+    assert.ok(size < 450000, `${name} is ${size} bytes`);
+    const text = readFileSync(path, "utf8");
+    assert.equal(text.includes("\u0000"), false);
+    assert.equal(text.startsWith("SQLite format 3"), false);
+    assert.equal(looksLikeCredential(text), false);
+    assert.equal(/\b\d{3}-\d{2}-\d{4}\b/.test(text), false);
+    if (name.endsWith(".jsonl")) {
+      for (const line of text.split("\n")) {
+        if (!line) continue;
+        const row = JSON.parse(line);
+        assert.equal(typeof row.text, "string");
+        pages += 1;
+      }
+    }
+  }
+  const guides = JSON.parse(readFileSync("data/library/guides.json", "utf8"));
+  assert.ok(guides.length >= 300);
+  assert.equal(pages, 5125);
+  assert.ok(guides.some((guide) => guide.carrier === "Travelers"));
 });
 
 function walk(dir, visit) {

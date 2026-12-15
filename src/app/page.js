@@ -8,8 +8,9 @@ import {
   STRINGS,
 } from "../lib/copy.mjs";
 import { currentViewer } from "../lib/auth.mjs";
+import { hasBox, isRoofProduct } from "../lib/ask-log.mjs";
 import { parseFacts, mergeForm } from "../lib/facts.mjs";
-import { answerQuestion, carrierNames, logQuestion, runFind } from "../lib/engine.mjs";
+import { answerQuestion, carrierNames, ownLogId, runFind } from "../lib/engine.mjs";
 import Results from "../components/Results.js";
 
 export const dynamic = "force-dynamic";
@@ -18,17 +19,17 @@ export default async function FindPage({ searchParams }) {
   const viewer = await currentViewer();
   if (!viewer) return null;
   const sp = await searchParams;
-  const facts = one(sp.facts);
-  const question = one(sp.q).trim();
-  const line = one(sp.line);
-  const boxFacts = hasBox(sp);
+  const fields = fieldsFrom(sp);
+  const facts = fields.facts;
+  const question = fields.q.trim();
+  const line = fields.line;
+  const boxFacts = hasBox(fields);
   let groups = null;
   let banner = [];
   let plain = "";
-  let logId = null;
+  const logId = await ownLogId(viewer, one(sp.log));
   if (question && (!boxFacts || isRoofProduct(question))) {
     const answer = await answerQuestion(question);
-    logId = await logQuestion(viewer, question, answer.text);
     banner = [...(answer.banner || [])];
     if (boxFacts) banner.push(STRINGS.questionWins);
     if (answer.fallback || answer.direct || !(answer.groups.yes.length + answer.groups.maybe.length + answer.groups.no.length)) {
@@ -51,7 +52,8 @@ export default async function FindPage({ searchParams }) {
   }
   return (
     <>
-      <form className="stack" method="get">
+      <form className="stack" action="/api/question" method="post">
+        <input type="hidden" name="back" value="/" />
         <h2 id="ask-heading">{STRINGS.quickAsk}</h2>
         <label>
           <span className="help">{STRINGS.quickHelp}</span>
@@ -167,13 +169,11 @@ export default async function FindPage({ searchParams }) {
   );
 }
 
-function isRoofProduct(text) {
-  return /\btesla\b|\btelsa\b|\bsolar roofs?\b|\bsolar shingles?\b|\bsolar tiles?\b/i.test(text);
-}
-
-function hasBox(sp) {
-  const keys = ["line", "county", "yearBuilt", "roofType", "roofAge", "coverageA", "occupancy", "construction", "claims", "coastFeet", "pool", "trampoline", "dog", "facts"];
-  return keys.some((key) => one(sp[key]).trim());
+function fieldsFrom(sp) {
+  const keys = ["q", "facts", "line", "county", "yearBuilt", "roofType", "roofAge", "coverageA", "occupancy", "construction", "claims", "coastFeet", "pool", "trampoline", "dog"];
+  const fields = {};
+  for (const key of keys) fields[key] = one(sp[key]);
+  return fields;
 }
 
 function YesNo({ name, label, value }) {

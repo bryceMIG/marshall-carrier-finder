@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { DatabaseSync } from "node:sqlite";
 import { FRESH_LINK } from "../src/lib/copy.mjs";
 import { closeDb, sql } from "../src/lib/db.mjs";
 import { extractPageRules, linesFromRaw } from "../src/lib/extract.mjs";
@@ -336,6 +335,22 @@ async function restoreKeptGuides(kept, idByName) {
   }
 }
 
+function loadLibrary() {
+  const guides = JSON.parse(readFileSync("data/library/guides.json", "utf8"));
+  const pages = [];
+  const files = readdirSync("data/library")
+    .filter((name) => /^pages-\d+\.jsonl$/.test(name))
+    .sort();
+  if (!Array.isArray(guides) || files.length === 0) throw new Error("carrier guide text is missing");
+  for (const file of files) {
+    for (const line of readFileSync(`data/library/${file}`, "utf8").split("\n")) {
+      if (!line) continue;
+      pages.push(JSON.parse(line));
+    }
+  }
+  return { guides, pages };
+}
+
 async function main() {
   const existing = await sql("select v from seed_meta where k = $1", ["version"]).catch(() => []);
   if (existing[0]?.v === VERSION) {
@@ -344,10 +359,9 @@ async function main() {
     return;
   }
   console.log("seed: loading sources");
-  const lib = new DatabaseSync("data/library.db", { readOnly: true });
-  const guides = lib.prepare("select * from guides").all();
-  const pages = lib.prepare("select id, guide_id, page, text, method, ocr_conf, needs_check, check_reason from pages").all();
-  lib.close();
+  // Carrier guide text is UTF-8 JSON, split so a scanner can read each file.
+  // It is appetite text from carrier guides, not client records or passwords.
+  const { guides, pages } = loadLibrary();
   const inventory = new Map();
   for (const row of csvObjects("data/guides_inventory.csv")) inventory.set(row.file_id, row);
   const sheet = csvObjects("data/appetite_from_logins_sheet.csv");

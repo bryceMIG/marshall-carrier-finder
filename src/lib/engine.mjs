@@ -495,4 +495,11 @@ export async function logQuestion(viewer, question, answer) {
   return rows[0]?.id || null;
 }
 
+export async function ownLogId(viewer, id) {
+  const n = Number(id);
+  if (!viewer || !Number.isInteger(n) || n <= 0) return null;
+  const rows = await sql("select id from question_log where id = $1 and agent_email = $2", [n, viewer.email]);
+  return rows[0]?.id || null;
+}
+
 export { STRINGS };
